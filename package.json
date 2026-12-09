@@ -42,7 +42,7 @@
     "@reduxjs/toolkit": "^2.0.0",
     "express": "^5.0.0",
     "express-session": "^1.17.3",
-    "helmet": "^8.0.0",
+    "helmet": "^9.0.0",
     "phaser": "^3.55.2",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
