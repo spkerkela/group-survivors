@@ -94,6 +94,8 @@ export interface MoveUpdate {
 
 export interface Enemy extends GameObject {
   objectType: "enemy";
+  boss?: boolean;
+  maxHp?: number;
   hp: number;
   alive: boolean;
   speed: number;
@@ -119,6 +121,7 @@ export interface Projectile extends GameObject {
 }
 
 export interface GameOverData {
+  victory: boolean;
   monstersKilled: number;
 }
 

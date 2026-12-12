@@ -50,14 +50,17 @@ export class ConnectedState implements State<ClientState> {
     }
     return this;
   }
-  updateCallback: (data: ClientGameState) => void = (_data) => {
-    this.receivedUpdate = true;
-  };
+  updateCallback!: (data: ClientGameState) => void;
   beginMatchCallback!: (data: ClientGameState) => void;
   disconnectCallback = () => {
     this.receivedDisconnect = true;
   };
   enter({ serverEvents, frontend }: ClientState): void {
+    this.updateCallback = (data) => {
+      if (!data.player) return;
+      frontend.update(data);
+      this.receivedUpdate = true;
+    };
     this.beginMatchCallback = (data: ClientGameState) => {
       frontend.update(data);
       this.receivedMatchBegin = true;
@@ -76,7 +79,7 @@ export class ConnectedState implements State<ClientState> {
 export class GameLoopState implements State<ClientState> {
   id: string;
   gameState: ClientGameState | null = null;
-  endMatchCalled = false;
+  gameOverCalled = false;
   upgradeCalled = false;
   constructor(id: string) {
     this.id = id;
@@ -86,7 +89,7 @@ export class GameLoopState implements State<ClientState> {
     if (this.upgradeCalled) {
       return new UpgradeState(this.id);
     }
-    if (this.endMatchCalled) {
+    if (this.gameOverCalled) {
       return new ConnectedState(this.id);
     }
     if (!this.gameState) {
@@ -98,24 +101,35 @@ export class GameLoopState implements State<ClientState> {
   updateCallback: (data: ClientGameState) => void = (data) => {
     this.gameState = data;
   };
-  endMatchCallback!: () => void;
+  gameOverCallback!: () => void;
   upgradeCallback!: () => void;
+  // Fallen teammates skip upgrades and return straight to the next arena.
+  beginNextWave!: (data: ClientGameState) => void;
   enter({ frontend, serverEvents }: ClientState) {
+    this.beginNextWave = (state) => {
+      this.gameState = state;
+      frontend.update(state);
+      frontend.setScene("match");
+    };
     this.upgradeCallback = () => {
       this.upgradeCalled = true;
     };
-    this.endMatchCallback = () => {
-      this.endMatchCalled = true;
+    this.gameOverCallback = () => {
+      this.gameOverCalled = true;
       frontend.setScene("gameOver");
     };
 
     serverEvents.addEventListener("update", this.updateCallback);
     serverEvents.addEventListener("upgrade", this.upgradeCallback);
+    serverEvents.addEventListener("gameOver", this.gameOverCallback);
+    serverEvents.addEventListener("beginMatch", this.beginNextWave);
     frontend.setScene("match");
   }
   exit({ serverEvents }: ClientState) {
     serverEvents.removeEventListener("update", this.updateCallback);
     serverEvents.removeEventListener("upgrade", this.upgradeCallback);
+    serverEvents.removeEventListener("gameOver", this.gameOverCallback);
+    serverEvents.removeEventListener("beginMatch", this.beginNextWave);
   }
 }
 
@@ -128,7 +142,7 @@ export class UpgradeState implements State<ClientState> {
   constructor(id: string) {
     this.id = id;
   }
-  update(_dt: number, { frontend }: ClientState): State<ClientState> {
+  update(): State<ClientState> {
     if (this.beginMatchCalled) {
       return new GameLoopState(this.id);
     }
@@ -151,7 +165,7 @@ export class UpgradeState implements State<ClientState> {
     serverEvents.addEventListener("gameOver", this.gameOverCallback);
   }
 
-  exit({ frontend, serverEvents }: ClientState) {
+  exit({ serverEvents }: ClientState) {
     serverEvents.removeEventListener("beginMatch", this.beginMatchCallback);
     serverEvents.removeEventListener("gameOver", this.gameOverCallback);
   }

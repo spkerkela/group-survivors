@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type Phaser from "phaser";
+import { monsterSprites } from "../common/campaign";
 
 declare global {
   interface Window {
@@ -8,9 +9,7 @@ declare global {
 }
 
 // Unlike the regular page fixture, this boots the real Phaser renderer.
-test("Phaser menu scenes stay free of placeholder text and align with the UI", async ({
-  page,
-}) => {
+test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     let phaser: typeof Phaser;
     Object.defineProperty(window, "Phaser", {
@@ -30,6 +29,42 @@ test("Phaser menu scenes stay free of placeholder text and align with the UI", a
   });
   await page.goto("/");
   await page.waitForFunction(() => window.testRenderer?.isBooted);
+});
+
+test("heroes equip their visible skill and the whole roster loads in Phaser", async ({
+  page,
+}) => {
+  await page.getByRole("button", { name: "Field guide" }).click();
+  await page.getByLabel("Campaign route").selectOption("The Void");
+  await expect(page.getByText("Eclipse End")).toBeVisible();
+  await page.getByRole("button", { name: "Close guide" }).click();
+  await page.getByRole("button", { name: "Knight" }).click();
+  await expect(page.getByLabel("Starting weapon")).toHaveValue("damageAura");
+  await page.getByTestId("name").fill("Dawn");
+  await page.getByTestId("start").click();
+  await expect(page.locator(".active-spell-card .damageAura")).toBeVisible();
+  await page.waitForFunction(() =>
+    window.testRenderer.scene
+      .getScene("Game")
+      .children.list.some((child) => child.getData("hero") === "knight"),
+  );
+  const missing = await page.evaluate(
+    (types) =>
+      types.filter((type) => {
+        const game = window.testRenderer;
+        return (
+          !game.textures.exists(type) ||
+          game.anims.get(type)?.frames.length !== 2
+        );
+      }),
+    Object.keys(monsterSprites),
+  );
+  expect(missing).toEqual([]);
+});
+
+test("Phaser menu scenes stay free of placeholder text and align with the UI", async ({
+  page,
+}) => {
   for (const name of ["Lobby", "Upgrade", "GameOver"]) {
     await page.evaluate((name) => window.testRenderer.scene.start(name), name);
     await page.waitForFunction(

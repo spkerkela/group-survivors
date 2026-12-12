@@ -6,7 +6,11 @@ import type { Enemy } from "../../common/types";
 import { GameServer } from "../../server/GameServer";
 import { checkPlayerExperience } from "../../server/game-logic/pickUps";
 import { createPlayer } from "../../server/game-logic/player";
-import { addSpellToPlayer, tickAura } from "../../server/game-logic/spells";
+import {
+  addSpellToPlayer,
+  castSpell,
+  tickAura,
+} from "../../server/game-logic/spells";
 import {
   availablePowerUps,
   generateUpgradeChoiceGroup,
@@ -261,4 +265,38 @@ describe("Weapon progression", () => {
       ["inside"],
     );
   });
+});
+
+it("fires distinct volleys at living enemies and respects damage bonuses", () => {
+  const player = createPlayer("hero", "Hero", { x: 0, y: 0 });
+  const targets = [
+    { x: 0, y: 2, alive: false },
+    { x: 0, y: -30, alive: true },
+    { x: -40, y: 0, alive: true },
+    { x: 0, y: 20, alive: true },
+    { x: 10, y: 0, alive: true },
+  ] as Enemy[];
+  const directions = (spell: string) =>
+    castSpell(spell, player, targets).projectileEvents.map(
+      (e) => e.targetDirection,
+    );
+  assert.deepEqual(directions("venom"), [
+    { x: 1, y: 0 },
+    { x: 0, y: 1 },
+    { x: 0, y: -1 },
+  ]);
+  const fan = directions("frostFan");
+  assert.equal(fan.length, 3);
+  assert.ok(fan[0].y < 0 && fan[2].y === -fan[0].y);
+  assert.deepEqual(fan[1], { x: 1, y: 0 });
+  player.powerUps.starburst = [{ type: "damage", value: 0.5 }];
+  const ring = castSpell("starburst", player, targets).projectileEvents;
+  assert.equal(ring.length, 8);
+  for (const [i, shot] of ring.entries()) {
+    assert.equal(shot.targetDirection.x, Math.cos((i * Math.PI) / 4));
+    assert.equal(shot.targetDirection.y, Math.sin((i * Math.PI) / 4));
+    assert.ok(shot.damage >= spellDB.starburst.baseDamage * 1.5);
+  }
+  for (const id of ["venom", "starburst", "frostFan"])
+    assert.equal(castSpell(id, player, []).projectileEvents.length, 0);
 });

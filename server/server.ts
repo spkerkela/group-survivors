@@ -4,8 +4,8 @@ import express from "express";
 import helmet from "helmet";
 import { Server } from "socket.io";
 import parser from "socket.io-msgpack-parser";
-import { GAME_HEIGHT, GAME_WIDTH } from "../common/constants";
 import { initGameEventSystem } from "./eventSystems";
+import { campaignLevel } from "./GameServer";
 import logger from "./logger";
 
 export interface ServerConfig {
@@ -44,20 +44,7 @@ export default function ({ port, host }: ServerConfig) {
       parser,
     });
 
-    const stopGames = initGameEventSystem(io, {
-      name: "Level 1",
-      bots: 6,
-      playerStartPosition: { x: GAME_WIDTH / 2, y: GAME_HEIGHT / 2 },
-      enemyTable: {
-        zombie: 1500,
-        skeleton: 2000,
-        bat: 3000,
-      },
-      staticObjects: [],
-      spawnRate: 0.5,
-      waveLength: 60,
-      waves: 10,
-    });
+    const stopGames = initGameEventSystem(io, campaignLevel);
 
     return function stop() {
       stopGames();

@@ -5,6 +5,7 @@ import EventSystem from "../common/EventSystem";
 import { experienceRequiredForLevel } from "../common/shared";
 import type {
   ClientGameState,
+  GameOverData,
   LevelEvent,
   UpgradeEvent,
 } from "../common/types";
@@ -15,7 +16,7 @@ import PhaserMiddleware from "./phaser-middleware";
 import { setServerEventSystem } from "./serverEventSystem";
 import { setActiveSpells } from "./state/activeSpellsSlice";
 import { setExperience } from "./state/experienceSlice";
-import { setState, setTimeLeft, setWave } from "./state/gameSlice";
+import { setResult, setState, setTimeLeft, setWave } from "./state/gameSlice";
 import { setGold } from "./state/goldSlice";
 import { setHealth } from "./state/healthSlice";
 import { set } from "./state/levelSlice";
@@ -30,7 +31,10 @@ export default function GameContainer() {
 
   useEffect(() => {
     // Skip game initialization if we're in a test environment
-    if (typeof window !== "undefined" && (window as any).__PLAYWRIGHT_TEST__) {
+    if (
+      !ref.current ||
+      ("__PLAYWRIGHT_TEST__" in window && window.__PLAYWRIGHT_TEST__)
+    ) {
       return;
     }
 
@@ -43,7 +47,7 @@ export default function GameContainer() {
     serverEventSystem.addEventListener(
       "update",
       ({ player, wave, waveSecondsRemaining }: ClientGameState) => {
-        const timeRemaining = Math.floor(waveSecondsRemaining);
+        const timeRemaining = Math.ceil(waveSecondsRemaining);
         dispatch(setTimeLeft(timeRemaining));
         dispatch(setWave(wave + 1));
         dispatch(
@@ -109,12 +113,13 @@ export default function GameContainer() {
         dispatch(setUpgradeTimeLeft(timeLeft));
       },
     );
-    serverEventSystem.addEventListener("gameOver", () => {
+    serverEventSystem.addEventListener("gameOver", (result: GameOverData) => {
+      dispatch(setResult(result));
       dispatch(setState("gameOver"));
     });
     const sm = new ClientStateMachine(
       serverEventSystem,
-      new PhaserMiddleware(ref.current!, serverEventSystem),
+      new PhaserMiddleware(ref.current, serverEventSystem),
     );
     let previousTime = Date.now();
     let deltaTime = 0;

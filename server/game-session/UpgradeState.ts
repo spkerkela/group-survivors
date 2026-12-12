@@ -84,7 +84,7 @@ export class UpgradeState implements State<StateMachineData> {
     scene.sendEvents();
     if (playerIds.every((id) => this.readyPlayers.has(id))) {
       return this.wave + 1 >= levelData.waves
-        ? new EndMatchState()
+        ? new EndMatchState(true)
         : new MatchState(this.wave + 1);
     }
     return this;
@@ -153,6 +153,7 @@ export class UpgradeState implements State<StateMachineData> {
       scene.clearUpgradeChoices(id);
     }
     scene.gameState.players.forEach((player) => {
+      if (!scene.eventSystems.connectionSystems[player.id]) return;
       scene.saveMatchState(player);
       if (!scene.readyToJoin.some((ready) => ready.id === player.id)) {
         scene.readyToJoin.push({

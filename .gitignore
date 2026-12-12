@@ -8,3 +8,11 @@ playwright-report/
 coverage/
 
 *.log
+
+# Local GameDev Market packs and the generated Parcel inputs
+/web-client/assets/7soul/icons/
+/web-client/assets/7soul/ui/
+/web-client/assets/7soul/*-readme.txt
+!/web-client/assets/7soul/sprites-readme.txt
+/web-client/assets/7soul/*.pdf
+/web-client/assets/theme/

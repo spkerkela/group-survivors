@@ -1,10 +1,11 @@
 import type { Logger } from "winston";
+import { GAME_HEIGHT, GAME_WIDTH } from "../../common/constants";
 import { STARTING_WEAPONS } from "../../common/data";
 import type EventSystem from "../../common/EventSystem";
-import { normalize } from "../../common/math";
+import { distance, normalize } from "../../common/math";
 import { chooseRandom } from "../../common/random";
 import type { State } from "../../common/StateMachine";
-import { sanitizeName } from "../../common/shared";
+import { experienceRequiredForLevel, sanitizeName } from "../../common/shared";
 import type {
   InputState,
   MoveUpdate,
@@ -12,7 +13,7 @@ import type {
   SpellProjectileEvent,
 } from "../../common/types";
 import { removeDeadEnemies, updateEnemies } from "../game-logic/enemies";
-import { updatePickUps } from "../game-logic/pickUps";
+import { checkPlayerExperience, updatePickUps } from "../game-logic/pickUps";
 import {
   createPickUp,
   createPlayer,
@@ -35,6 +36,30 @@ export function createMoveUpdate(inputState: InputState): Position {
   return normalize(x, y);
 }
 
+// Enter beside a teammate, including when joining an active wave away from camp.
+function partySpawn(scene: ServerScene, center: Position) {
+  const { players, enemies } = scene.gameState;
+  if (!players.length) return center;
+  const leader = players[0];
+  const candidates = Array.from({ length: 8 }, (_, index) => {
+    const angle = (index * Math.PI) / 4;
+    return {
+      x: leader.x + 40 * Math.cos(angle),
+      y: leader.y + 40 * Math.sin(angle),
+    };
+  }).filter(
+    ({ x, y }) =>
+      x >= 10 && y >= 10 && x <= GAME_WIDTH - 10 && y <= GAME_HEIGHT - 10,
+  );
+  return (
+    candidates.find(
+      (point) =>
+        players.every((p) => distance(point, p) > 24) &&
+        enemies.every((e) => distance(point, e) > 35),
+    ) ?? leader
+  );
+}
+
 export class MatchState implements State<StateMachineData> {
   spawner: Spawner | null = null;
   spawnTicker = 0;
@@ -50,17 +75,20 @@ export class MatchState implements State<StateMachineData> {
     dt: number,
     { levelData, scene }: StateMachineData,
   ): State<StateMachineData> {
+    const stage = levelData.stages?.[this.wave];
     this.timer += dt;
-    scene.gameState.waveSecondsRemaining = levelData.waveLength - this.timer;
-    if (this.timer > levelData.waveLength) {
-      return new UpgradeState(this.wave);
-    }
+    scene.gameState.waveSecondsRemaining = Math.max(
+      0,
+      levelData.waveLength - this.timer,
+    );
     scene.updates.newPlayers.forEach((player) => {
       if (!scene.gameState.players.find((p) => p.id === player.id)) {
         const playerToAdd = createPlayer(
           player.id,
           player.screenName,
-          levelData.playerStartPosition,
+          stage
+            ? partySpawn(scene, levelData.playerStartPosition)
+            : levelData.playerStartPosition,
         );
         scene.loadMatchState(playerToAdd);
         if (Object.keys(playerToAdd.spells).length === 0) {
@@ -82,6 +110,22 @@ export class MatchState implements State<StateMachineData> {
       );
     });
     scene.updates.playersToRemove = [];
+    if (this.timer >= levelData.waveLength) {
+      const survivors = scene.gameState.players.filter((p) => p.alive);
+      if (!survivors.length) return new EndMatchState();
+      if (stage) {
+        if (this.wave + 1 === levelData.waves) return new EndMatchState(true);
+        // Survival always earns one upgrade in addition to those earned from gems.
+        for (const player of survivors) {
+          const level = player.level + player.pendingLevels;
+          player.experience +=
+            experienceRequiredForLevel(level + 1) -
+            experienceRequiredForLevel(level);
+          checkPlayerExperience(player);
+        }
+      }
+      return new UpgradeState(this.wave);
+    }
 
     const pickUpsToSpawn = scene.gameState.enemies
       .filter((enemy) => !enemy.alive)
@@ -117,17 +161,19 @@ export class MatchState implements State<StateMachineData> {
       const target = scene.gameState.enemies.find(
         (e) => e.id === spellEvent.targetId,
       );
-      if (target) {
+      if (target?.alive) {
         target.hp -= spellEvent.damage;
         if (target.hp <= 0) {
           target.alive = false;
+          scene.monstersKilled++;
         }
       }
     });
     const enemyEvents = updateEnemies(
       scene.gameState.enemies,
-      scene.gameObjectQuadTree,
+      scene.gameState.players,
       dt,
+      this.timer,
     );
     scene.gameState.players.forEach((p) => {
       if (p.id.startsWith("bot-")) {
@@ -199,9 +245,20 @@ export class MatchState implements State<StateMachineData> {
     );
 
     this.spawnTicker += dt;
-    if (this.spawnTicker > levelData.spawnRate) {
-      this.spawnTicker = 0;
-      this.spawner?.spawnEnemy(scene.gameState);
+    const players = scene.gameState.players;
+    const partyScale = Math.min(3, 1 + (players.length - 1) * 0.6);
+    const interval = stage ? stage.spawnRate / partyScale : levelData.spawnRate;
+    if (this.spawnTicker >= interval && players.length) {
+      this.spawnTicker %= interval;
+      if (stage) {
+        // Enemies left far behind must not consume the population cap forever.
+        scene.gameState.enemies = scene.gameState.enemies.filter(
+          (enemy) =>
+            enemy.boss ||
+            players.some((player) => distance(enemy, player) < 400),
+        );
+      }
+      this.spawner?.spawnEnemy(scene.gameState, stage ? players : []);
     }
 
     scene.updateQuadTree();
@@ -228,7 +285,6 @@ export class MatchState implements State<StateMachineData> {
           return;
         const sanitizedScreenName = sanitizeName(screenName);
         if (!sanitizedScreenName) return;
-        scene.pushEvent("joined", id, scene.createGameStateMessage(id));
         scene.updates.newPlayers.push({ id, screenName: sanitizedScreenName });
         scene.pushEvent("beginMatch", id, scene.createGameStateMessage(id));
       };
@@ -240,16 +296,26 @@ export class MatchState implements State<StateMachineData> {
       this.connectionCallback,
     );
     Object.entries(scene.eventSystems.connectionSystems).forEach(
-      ([id, connection]) => this.connectionCallback(id, connection),
+      ([id, connection]) => {
+        this.connectionCallback(id, connection);
+      },
     );
+    const stage = levelData.stages?.[this.wave];
+    this.spawner = new Spawner(stage?.enemyTable ?? levelData.enemyTable);
+    scene.loadLevel(levelData);
+    scene.initializeState(this.wave);
+    if (stage) {
+      this.spawner.spawnOpening(
+        scene.gameState,
+        levelData.playerStartPosition,
+        scene.readyToJoin.length,
+        stage.boss,
+      );
+    }
+    scene.updateQuadTree();
     scene.readyToJoin.forEach(({ id }) => {
       scene.pushEvent("beginMatch", id, scene.createGameStateMessage(id));
     });
-    this.spawner = new Spawner(levelData.enemyTable);
-    scene.loadLevel(levelData);
-    scene.initializeState(this.wave);
-    this.spawnTicker = 0;
-    scene.updateQuadTree();
     this.matchLogger.info("Match started");
   }
   exit({ scene }: StateMachineData): void {

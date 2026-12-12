@@ -55,13 +55,24 @@ export function instantiatePlayer(
   const playerContainer = scene.add
     .container(player.x, player.y)
     .setName(player.id);
-  const playerSprite = scene.add.sprite(0, 0, "player").setOrigin(0.5, 0.5);
+  // Spells retain insertion order when the server restores a build.
+  const starter = Object.keys(player.spells)[0];
+  const hero =
+    starter === "damageAura"
+      ? "knight"
+      : starter === "dagger"
+        ? "rogue"
+        : "player";
+  const playerSprite = scene.add.sprite(0, 0, hero).setOrigin(0.5, 0.5);
+  playerContainer.setData("hero", hero).setDepth(3);
   playerContainer.add(playerSprite);
   const playerText = scene.add
-    .text(0, -20, player.screenName, {
+    .text(0, -16, player.screenName, {
       fontFamily: "Arial, sans-serif",
-      fontSize: "9px",
-      color: "#f5efdf",
+      fontSize: "8px",
+      resolution: 3,
+      color:
+        scene.data.get("gameState")?.id === player.id ? "#ffdc75" : "#ccfaff",
       stroke: "#13101e",
       strokeThickness: 2,
     })
@@ -81,7 +92,11 @@ export function instantiatePlayer(
   }
   const flames = scene.add.particles("aura-flame");
   // Local-space particles move with the damage area, never leaving a false trail.
-  playerContainer.add([aura, flames]);
+  playerContainer.addAt(
+    [aura, flames, scene.add.ellipse(0, 7, 15, 4, 0x0b081a, 0.55)],
+    0,
+  );
+  playerContainer.setData("model", playerSprite);
   const emitter = flames.createEmitter({
     on: false,
     blendMode: "ADD",
@@ -106,12 +121,18 @@ export function updatePlayer(
 ) {
   const scene = player.scene;
   const container = player as Phaser.GameObjects.Container;
-  const sprite = container.getAt(0) as Phaser.GameObjects.Sprite;
+  const sprite = container.getData("model") as Phaser.GameObjects.Sprite;
   // Ignore sub-pixel tween settling so idle players don't keep walking.
   if (
     Math.hypot(serverPlayer.x - container.x, serverPlayer.y - container.y) > 0.1
   ) {
-    sprite.play({ key: "player", repeat: -1, frameRate: 8 }, true);
+    const dx = serverPlayer.x - container.x;
+    const dy = serverPlayer.y - container.y;
+    const sideways = Math.abs(dx) >= Math.abs(dy);
+    const key =
+      container.getData("hero") + (sideways ? "-side" : dy < 0 ? "-back" : "");
+    sprite.setFlipX(sideways && dx > 0);
+    sprite.play({ key, repeat: -1, frameRate: 8 }, true);
   } else {
     sprite.stop().setFrame(0);
   }
@@ -130,125 +151,81 @@ export function destroyPlayer(player: Phaser.GameObjects.GameObject) {
   player.destroy();
 }
 
-function getPixelParticle(scene: Phaser.Scene) {
-  let pixelParticle = scene.children.getByName(
-    whitePixelObjectName,
+// Share burst emitters for the entire wave, even with hundreds of drops and hits.
+function burst(scene: Phaser.Scene, key: string, tint: number) {
+  let manager = scene.children.getByName(
+    key,
   ) as Phaser.GameObjects.Particles.ParticleEmitterManager;
-  if (!pixelParticle) {
-    pixelParticle = scene.add
-      .particles("white-pixel")
-      .setName(whitePixelObjectName);
+  if (!manager) {
+    manager = scene.add.particles("white-pixel").setName(key).setDepth(4);
+    manager.createEmitter({
+      on: false,
+      blendMode: "ADD",
+      lifespan: 240,
+      speed: { min: 16, max: 65 },
+      alpha: { start: 1, end: 0 },
+      scale: { start: 2, end: 0 },
+      tint,
+    });
   }
-  return pixelParticle;
+  return manager.emitters.first;
 }
 
 export function instantiateEnemy(
   scene: Phaser.Scene,
   enemy: Enemy,
-): Phaser.GameObjects.GameObject {
-  const pixelParticle = getPixelParticle(scene);
-  const emitter = pixelParticle.createEmitter({
-    blendMode: "ADD",
-    lifespan: 2000,
-    speed: { min: 100, max: 200 },
-    alpha: { start: 1, end: 0 },
-    scale: { min: 1, max: 3 },
-    tint: 0xff0000,
-    gravityY: 1,
-    reserve: 100,
-  });
-  emitter.stop();
-
-  const newEnemy = scene.add.sprite(enemy.x, enemy.y, enemy.type);
-  newEnemy.play({ key: enemy.type, repeat: -1 });
-  newEnemy.setData("type", "enemy");
-  newEnemy.setName(enemy.id);
-  newEnemy.setOrigin(0.5, 0.5);
-
-  newEnemy.addListener("takeDamage", (amount: number) => {
-    emitter.explode(Math.min(amount, 100), newEnemy.x, newEnemy.y);
-  });
-  return newEnemy;
+): Phaser.GameObjects.Sprite {
+  const sprite = scene.add.sprite(enemy.x, enemy.y, enemy.type);
+  sprite.play({ key: enemy.type, repeat: -1 });
+  sprite.setData("type", "enemy").setName(enemy.id);
+  if (enemy.boss) {
+    const bar = scene.add.graphics().setDepth(5);
+    sprite.setScale(2).setDepth(1).setData("healthBar", bar);
+    sprite.once("destroy", () => bar.destroy());
+  }
+  const hits = burst(scene, "hits", 0xffad5a);
+  sprite.on("takeDamage", () => hits.explode(8, sprite.x, sprite.y));
+  return sprite;
 }
 
-export function instantiatePickUp(
-  scene: Phaser.Scene,
-  pickUp: PickUp,
-): Phaser.GameObjects.GameObject {
-  const pixelParticle = getPixelParticle(scene);
-  const emitter = pixelParticle.createEmitter({
-    blendMode: "ADD",
-    lifespan: 200,
-    speed: { min: 100, max: 200 },
-    alpha: { start: 1, end: 0 },
-    scale: { start: 3, end: 0 },
-    tint: 0x00ccff,
-    reserve: 20,
+export function instantiatePickUp(scene: Phaser.Scene, pickUp: PickUp) {
+  const sprite = scene.add
+    .sprite(pickUp.x, pickUp.y, pickUp.visual)
+    .setData("type", "pickup")
+    .setName(pickUp.id)
+    .setScale(0.75)
+    .setDepth(-1);
+  const sparkle = burst(scene, "sparkle", 0x9feafa);
+  sprite.once("destroy", () => {
+    if (scene.sys.isActive()) sparkle.explode(6, sprite.x, sprite.y);
   });
-  emitter.stop();
-  const newPickUp = scene.add.sprite(pickUp.x, pickUp.y, pickUp.visual);
-  newPickUp.setData("type", "pickup");
-  newPickUp.setName(pickUp.id);
-  newPickUp.setScale(0.5);
-  newPickUp.setOrigin(0.5, 0.5);
-  newPickUp.on("destroy", () => {
-    emitter.explode(20, pickUp.x, pickUp.y);
-    emitter.stop();
-  });
-  return newPickUp;
+  return sprite;
 }
-
-export function updateProjectile(
-  projectile: Phaser.GameObjects.Sprite,
-  serverProjectile: Projectile,
-) {
-  projectile.setPosition(serverProjectile.x, serverProjectile.y);
-}
-
-const particleObjectName = "projectileParticles";
-const whitePixelObjectName = "whitePixel";
-
-const colorMap: { [key: string]: number } = {
-  fire: 0xff0000,
-  cold: 0x0000ff,
-  poison: 0x00ff00,
-  physical: 0xffffff,
-};
 
 export function instantiateProjectile(
   scene: Phaser.Scene,
   projectile: Projectile,
-): Phaser.GameObjects.Container {
-  const tint = colorMap[projectile.damageType] || 0xffffff;
-  const newProjectile = scene.add
-    .sprite(0, 0, "projectile")
-    .setOrigin(0.5, 0.5)
-    .setTint(tint);
-  let particles = scene.children.getByName(
-    particleObjectName,
-  ) as Phaser.GameObjects.Particles.ParticleEmitterManager;
-  if (particles == null) {
-    particles = scene.add.particles("projectile").setName(particleObjectName);
-  }
-  const projectileContainer = scene.add
-    .container(projectile.x, projectile.y)
-    .setName(projectile.id);
-  const emitter = particles.createEmitter({
-    speed: [10, 20],
-    scale: { start: 1, end: 0 },
-    blendMode: "ADD",
-    follow: projectileContainer,
-    tint: tint,
-    reserve: 100,
-  });
-  projectileContainer.add(newProjectile);
-  projectileContainer.setData("type", "projectile");
-  projectileContainer.on("destroy", () => {
-    emitter.setSpeed({ min: 50, max: 150 });
-    emitter.explode(50, projectileContainer.x, projectileContainer.y);
-  });
-
-  return projectileContainer;
+) {
+  const { x, y } = projectile.direction;
+  const sprite = scene.add
+    .sprite(projectile.x, projectile.y, projectile.spellId)
+    .setName(projectile.id)
+    .setData("type", "projectile")
+    .setDepth(2);
+  // Native heading of each projectile icon in eighths of a turn.
+  const heading: Record<string, number> = {
+    missile: 3,
+    dagger: -3,
+    fireball: 1,
+    frostFan: -1,
+    venom: -2,
+  };
+  const offset = heading[projectile.spellId];
+  if (offset !== undefined)
+    sprite.setRotation(Math.atan2(y, x) - (offset * Math.PI) / 4);
+  if (!["voidOrb", "fireball"].includes(projectile.spellId))
+    sprite.setScale(0.75);
+  return sprite;
 }
 
 export function simpleDestroy(gameObject: Phaser.GameObjects.GameObject) {
@@ -275,6 +252,12 @@ export function simpleUpdate(
   gameObject: Phaser.GameObjects.GameObject,
   obj: Position,
 ) {
+  if (
+    gameObject instanceof Phaser.GameObjects.Sprite &&
+    gameObject.x === obj.x &&
+    gameObject.y === obj.y
+  )
+    return;
   const scene = gameObject.scene;
   scene.add.tween({
     targets: gameObject,
@@ -334,11 +317,11 @@ export function updateMiddleWare(gameState: ClientGameState, mw: Middleware) {
   // remove players that are no longer in the game
   mw.removeInvalidGameObjects("player", playerIds);
 
-  gameState.enemies.forEach((e) => mw.updateEnemy(e));
+  for (const enemy of gameState.enemies) mw.updateEnemy(enemy);
   const enemyIds = gameState.enemies.map((e) => e.id);
   mw.removeInvalidGameObjects("enemy", enemyIds);
 
-  gameState.pickUps.forEach((g) => mw.updatePickUp(g));
+  for (const pickup of gameState.pickUps) mw.updatePickUp(pickup);
   const pickUpIds = gameState.pickUps.map((g) => g.id);
   mw.removeInvalidGameObjects("pickup", pickUpIds);
   gameState.projectiles.forEach((p) => {

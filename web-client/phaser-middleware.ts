@@ -8,15 +8,15 @@ import type { FrontendGameScene, GameFrontend } from "./middleware";
 export const colorFromDamageType = (damageType: string) => {
   switch (damageType) {
     case "fire":
-      return "red";
+      return "#ff9754";
     case "cold":
-      return "blue";
+      return "#90eaff";
     case "poison":
-      return "green";
-    case "physical":
-      return "white";
+      return "#baff68";
+    case "light":
+      return "#ffdc75";
     default:
-      return "white";
+      return "#fff6da";
   }
 };
 
@@ -49,8 +49,12 @@ export default class PhaserMiddleware implements GameFrontend {
       canvas: this.canvas,
       width: SCREEN_WIDTH,
       height: SCREEN_HEIGHT,
-      type: Phaser.WEBGL,
-      roundPixels: false,
+      parent: canvas.parentElement ?? undefined,
+      scale: { mode: Phaser.Scale.RESIZE },
+      type: document.createElement("canvas").getContext("webgl")
+        ? Phaser.WEBGL
+        : Phaser.CANVAS,
+      roundPixels: true,
       pixelArt: true,
       scene: [
         new LobbyScene(),

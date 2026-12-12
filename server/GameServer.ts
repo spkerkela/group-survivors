@@ -1,4 +1,9 @@
-import { SERVER_UPDATE_RATE } from "../common/constants";
+import { type Stage, stages } from "../common/campaign";
+import {
+  GAME_HEIGHT,
+  GAME_WIDTH,
+  SERVER_UPDATE_RATE,
+} from "../common/constants";
 import type { StaticObject } from "../common/types";
 import { playersRequired, serverTimeScale } from "./config";
 import GameSessionStateMachine from "./game-session/GameSessionStateMachine";
@@ -14,7 +19,20 @@ export interface LevelData {
   staticObjects: StaticObject[];
   waveLength: number;
   waves: number;
+  stages?: Stage[];
 }
+
+export const campaignLevel: LevelData = {
+  name: "Campaign",
+  bots: 0,
+  playerStartPosition: { x: GAME_WIDTH / 2, y: GAME_HEIGHT / 2 },
+  enemyTable: stages[0].enemyTable,
+  spawnRate: stages[0].spawnRate,
+  staticObjects: [],
+  waveLength: 30,
+  waves: stages.length,
+  stages,
+};
 
 export class GameServer {
   scene: ServerScene;

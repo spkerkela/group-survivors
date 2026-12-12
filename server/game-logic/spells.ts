@@ -93,14 +93,47 @@ export function castSpell(
       );
       break;
     case "projectile-target": {
+      if (spellData.id === "venom") {
+        const targets = enemies
+          .filter((enemy) => enemy.alive)
+          .sort((a, b) => distance(player, a) - distance(player, b))
+          .slice(0, 3);
+        for (const target of targets) {
+          const shot = shootAtNearestEnemy(
+            spellData,
+            player,
+            [target],
+            spellPowerUps,
+          );
+          if (shot) result.projectileEvents.push(shot);
+        }
+        break;
+      }
       const projectileEvent = shootAtNearestEnemy(
         spellData,
         player,
         enemies,
         spellPowerUps,
       );
-      if (projectileEvent) {
+      if (!projectileEvent) break;
+      const { x, y } = projectileEvent.targetDirection;
+      const aim = Math.atan2(y, x);
+      const offsets =
+        spellData.id === "frostFan"
+          ? [-0.38, 0, 0.38]
+          : spellData.id === "starburst"
+            ? Array.from({ length: 8 }, (_, i) => (i * Math.PI) / 4)
+            : null;
+      if (!offsets) {
         result.projectileEvents.push(projectileEvent);
+        break;
+      }
+      for (const offset of offsets) {
+        const angle = aim + offset;
+        result.projectileEvents.push({
+          ...projectileEvent,
+          targetDirection: { x: Math.cos(angle), y: Math.sin(angle) },
+        });
       }
       break;
     }

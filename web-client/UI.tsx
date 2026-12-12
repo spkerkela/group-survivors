@@ -1,16 +1,10 @@
-import {
-  type ChangeEvent,
-  type KeyboardEvent,
-  useCallback,
-  useEffect,
-  useState,
-} from "react";
-import { STARTING_WEAPONS, spellDB } from "../common/data";
+import { useCallback, useEffect, useState } from "react";
+import { stages } from "../common/campaign";
+import { spellDB } from "../common/data";
 import type { PowerUp } from "../common/types";
-import { globalEventSystem } from "./eventSystems";
-import { useAppDispatch, useAppSelector } from "./hooks";
+import { useAppSelector } from "./hooks";
+import JoinGame, { Icon } from "./Lobby";
 import { serverEventSystem } from "./serverEventSystem";
-import { reset, set } from "./state/userNameSlice";
 
 export default function UI() {
   const game = useAppSelector((state) => state.game);
@@ -36,14 +30,15 @@ export default function UI() {
 }
 
 function GameOver() {
+  const { result, wave } = useAppSelector((state) => state.game);
   return (
-    <section className="screen game-over" aria-labelledby="game-over-title">
-      <div className="result-mark" aria-hidden="true">
-        ✦
-      </div>
-      <p className="eyebrow">Until the next run</p>
-      <h2 id="game-over-title">Game Over</h2>
-      <p className="muted">Every wave makes a survivor.</p>
+    <section className="frame game-over" aria-labelledby="game-over-title">
+      <Icon id={result?.victory ? "diamond" : "skull"} />
+      <h2 id="game-over-title">{result?.victory ? "Victory!" : "Game Over"}</h2>
+      <p>
+        Wave {wave} of {stages.length} · {stages[wave - 1]?.name}
+      </p>
+      <p>{result?.monstersKilled ?? 0} monsters defeated by your party</p>
       <p role="status" className="waiting-note">
         Returning to the lobby shortly…
       </p>
@@ -117,6 +112,7 @@ function SpellPowerUp({
 }
 
 function Upgrade() {
+  const wave = useAppSelector((state) => state.game.wave);
   const { choices, remaining, rerollCost, timeLeft } = useAppSelector(
     (state) => state.upgradeChoices,
   );
@@ -167,14 +163,16 @@ function Upgrade() {
   }
 
   return (
-    <section className="screen upgrade-ui" aria-labelledby="upgrade-title">
+    <section className="frame upgrade-ui" aria-labelledby="upgrade-title">
       <header className="upgrade-ui-header">
         <div>
-          <p className="eyebrow">Between waves</p>
-          <h2 id="upgrade-title">Grow stronger.</h2>
+          <p className="eyebrow">
+            {wave ? `Wave ${wave} cleared` : "Between waves"}
+          </p>
+          <h2 id="upgrade-title">Choose an upgrade</h2>
           <p className="muted">
             {choices.length
-              ? "Choose one boost, then move to the next level."
+              ? `Next up · ${stages[wave]?.name}`
               : "No upgrades this round. Ready for another wave?"}
           </p>
         </div>
@@ -190,7 +188,10 @@ function Upgrade() {
         )}
       </header>
       <div className="upgrade-toolbar">
-        <span className="upgrade-ui-gold">Gold: {gold}</span>
+        <span className="upgrade-ui-gold">
+          <Icon id="gold" />
+          Gold: {gold}
+        </span>
         <button
           type="button"
           className="upgrade-reroll-btn secondary-button"
@@ -227,6 +228,7 @@ function Upgrade() {
                     checked={selected === data.id}
                     onChange={() => handleSelect(data.id)}
                   />
+                  <Icon id={data.spellId} />
                   <SpellPowerUp powerUp={data.powerUp} spellId={data.spellId} />
                   <span className="choice-state" aria-hidden="true">
                     {selected === data.id ? "✓ Selected" : "Select boost"}
@@ -265,150 +267,20 @@ function Upgrade() {
   );
 }
 
-function JoinGame() {
-  const dispatch = useAppDispatch();
-  const { input, sanitized, error, isValid } = useAppSelector(
-    (state) => state.userName,
-  );
-  const [isJoinLocked, setIsJoinLocked] = useState(false);
-  const [startingWeapon, setStartingWeapon] = useState(STARTING_WEAPONS[0]);
-
-  useEffect(() => {
-    const handleDisable = () => {
-      setIsJoinLocked(true);
-    };
-    const handleEnable = () => {
-      setIsJoinLocked(false);
-      dispatch(reset());
-    };
-
-    globalEventSystem.addEventListener("disableJoinUI", handleDisable);
-    globalEventSystem.addEventListener("enableJoinUI", handleEnable);
-
-    return () => {
-      globalEventSystem.removeEventListener("disableJoinUI", handleDisable);
-      globalEventSystem.removeEventListener("enableJoinUI", handleEnable);
-    };
-  }, [dispatch]);
-
-  const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
-    dispatch(set(event.target.value));
-  };
-
-  const submitJoinRequest = () => {
-    if (!isValid || isJoinLocked || sanitized === "") {
-      return;
-    }
-
-    if (serverEventSystem) {
-      serverEventSystem.dispatchEvent("join", sanitized, startingWeapon);
-      globalEventSystem.dispatchEvent("disableJoinUI");
-      setIsJoinLocked(true);
-    }
-  };
-
-  const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === "Enter") {
-      event.preventDefault();
-      submitJoinRequest();
-    }
-  };
-
-  const isStartDisabled = !isValid || isJoinLocked;
-
-  return (
-    <section className="screen lobby" aria-labelledby="lobby-title">
-      <div className="lobby-intro">
-        <p className="eyebrow">Co-op survival</p>
-        <h2 id="lobby-title">
-          Stand together.
-          <br />
-          <em>Survive the swarm.</em>
-        </h2>
-        <p className="muted">
-          Gather your group, take on the horde, and build a little more power
-          with every wave.
-        </p>
-      </div>
-      <div className="join-game-container">
-        <label htmlFor="name">Your survivor name</label>
-        <input
-          autoComplete="off"
-          spellCheck={false}
-          id="name"
-          data-testid="name"
-          type="text"
-          placeholder="Enter your name"
-          value={input}
-          disabled={isJoinLocked}
-          aria-invalid={input.length > 0 && !isValid}
-          aria-describedby="error"
-          onChange={handleChange}
-          onKeyDown={handleKeyDown}
-        />
-        <div id="error" data-testid="error" aria-live="polite">
-          {input.length > 0 && error}
-        </div>
-        <label htmlFor="starting-weapon">Starting weapon</label>
-        <select
-          id="starting-weapon"
-          value={startingWeapon}
-          disabled={isJoinLocked}
-          onChange={(event) => setStartingWeapon(event.target.value)}
-          aria-describedby="starting-weapon-description"
-        >
-          {STARTING_WEAPONS.map((id) => (
-            <option key={id} value={id}>
-              {spellDB[id].name}
-            </option>
-          ))}
-        </select>
-        <p id="starting-weapon-description" className="muted">
-          {spellDB[startingWeapon].description}
-        </p>
-        <button
-          className="button"
-          id="start"
-          data-testid="start"
-          type="button"
-          disabled={isStartDisabled}
-          onClick={submitJoinRequest}
-        >
-          {isJoinLocked ? "Joining…" : "Join the fight"}
-        </button>
-        <p role="status" className="join-status">
-          {isJoinLocked
-            ? "Waiting for the game…"
-            : "Pick a name. Make it through together."}
-        </p>
-      </div>
-      <section className="how-to-play" aria-label="How to play">
-        <div>
-          <span className="control-keys">
-            <kbd>W</kbd>
-            <kbd>A</kbd>
-            <kbd>S</kbd>
-            <kbd>D</kbd>
-          </span>
-          <span>Move & evade</span>
-        </div>
-        <div>
-          <strong>Auto-attack</strong>
-          <span>Stay close. Spells do the work.</span>
-        </div>
-        <div>
-          <strong>Collect & upgrade</strong>
-          <span>Gather gems. Build your power.</span>
-        </div>
-      </section>
-    </section>
-  );
-}
-
 function MatchUI() {
+  const wave = useAppSelector((state) => state.game.wave);
+  const stage = stages[wave - 1];
   const currentHealth = useAppSelector((state) => state.health.currentHealth);
   return (
     <div className="match-ui">
+      {stage && (
+        <div className="stage-intro" key={wave}>
+          <span className="eyebrow">
+            {stage.region} · {stage.boss ? "Boss wave" : "Wave"} {wave}
+          </span>
+          <h2>{stage.name}</h2>
+        </div>
+      )}
       <div className="hud-top">
         <div className="bars">
           <HealthBar />
@@ -442,7 +314,8 @@ function ActiveSpells() {
         const spell = spellDB[spellId];
         if (!spell) return null;
         return (
-          <div key={spellId} className="active-spell-card">
+          <div key={spellId} className="active-spell-card" title={spell.name}>
+            <Icon id={spellId} />
             <div className="spell-name">{spell.name}</div>
             <div className="spell-level">Lv. {level}</div>
           </div>
@@ -459,11 +332,15 @@ function MatchStatus() {
       {game.wave > 0 && (
         <>
           <div id="wave">
-            <span className="stat-label">Wave</span>
-            <strong>{String(game.wave).padStart(2, "0")}</strong>
+            <span className="stat-label">{stages[game.wave - 1]?.name}</span>
+            <strong>
+              Wave {game.wave}/{stages.length}
+            </strong>
           </div>
           <div id="timeRemaining" role="timer" aria-label="Wave time remaining">
-            <span className="stat-label">Remaining</span>
+            <span className="stat-label">
+              {stages[game.wave - 1]?.boss ? "Boss wave" : "Time"}
+            </span>
             <strong>{formatTime(game.timeLeft)}</strong>
           </div>
         </>
@@ -489,7 +366,10 @@ function Bar({
   return (
     <div className={`resource-bar ${kind}`}>
       <div className="bar-label">
-        <span>{label}</span>
+        <span>
+          <Icon id={kind === "health" ? "heart" : "diamond"} />
+          {label}
+        </span>
         <span>
           {Math.floor(value)}/{Math.ceil(limit)}
         </span>
@@ -549,6 +429,7 @@ function Gold() {
   const gold = useAppSelector((state) => state.gold);
   return (
     <div id="gold">
+      <Icon id="gold" />
       <span className="stat-label">Gold</span> <strong>{gold.gold}</strong>
     </div>
   );

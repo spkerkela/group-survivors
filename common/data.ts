@@ -1,3 +1,4 @@
+import type { Monster } from "./campaign";
 import type { PowerUp } from "./types";
 
 export const STARTING_WEAPONS = ["missile", "damageAura", "dagger"];
@@ -10,35 +11,63 @@ export interface EnemyData {
   damageMin: number;
   damageMax: number;
   dropTable: string[];
+  movement?: "chase" | "leap" | "weave" | "charge";
 }
 
 export type EnemyDB = { [key: string]: EnemyData };
+function monster(
+  hp: number,
+  speed: number,
+  damageMin: number,
+  damageType: string,
+  movement: EnemyData["movement"] = "chase",
+): EnemyData {
+  return {
+    hp,
+    speed,
+    movement,
+    damageType,
+    damageMin,
+    damageMax: damageMin + Math.ceil(damageMin / 2) + 1,
+    dropTable: ["exp", "exp", "exp", "exp", "gold", "hp"],
+  };
+}
+
 export const enemyDB: EnemyDB = {
-  zombie: {
-    hp: 200,
-    speed: 40,
-    damageType: "cold",
-    damageMin: 20,
-    damageMax: 40,
-    dropTable: ["exp", "gold", "hp"],
-  },
-  bat: {
-    hp: 20,
-    speed: 60,
-    damageType: "poison",
-    damageMin: 1,
-    damageMax: 5,
-    dropTable: ["exp"],
-  },
-  skeleton: {
-    hp: 200,
-    speed: 50,
-    damageType: "melee",
-    damageMin: 10,
-    damageMax: 20,
-    dropTable: ["exp", "hp"],
-  },
-};
+  slime: monster(9, 33, 2, "poison"),
+  wasp: monster(6, 55, 2, "poison", "weave"),
+  frog: monster(18, 54, 4, "physical", "leap"),
+  mushroom: monster(21, 34, 3, "poison"),
+  flytrap: monster(34, 42, 5, "poison", "leap"),
+  treant: monster(420, 42, 12, "physical", "charge"),
+
+  zombie: monster(75, 38, 7, "poison"),
+  skeleton: monster(48, 54, 6, "physical"),
+  ghost: monster(40, 62, 6, "cold", "weave"),
+  spider: monster(26, 63, 5, "poison", "leap"),
+  reaper: monster(1400, 62, 16, "cold", "charge"),
+
+  snail: monster(140, 38, 10, "cold"),
+  wisp: monster(55, 77, 7, "cold", "weave"),
+  iceVortex: monster(80, 68, 9, "cold", "charge"),
+  frozenGolem: monster(190, 53, 12, "physical"),
+  frostMage: monster(2800, 78, 20, "cold", "weave"),
+
+  imp: monster(100, 79, 10, "fire", "leap"),
+  fireElemental: monster(160, 64, 10, "fire"),
+  tornado: monster(132, 85, 10, "fire", "weave"),
+  demon: monster(235, 68, 13, "fire", "charge"),
+  lavaBrute: monster(4800, 68, 24, "fire", "charge"),
+
+  eye: monster(175, 88, 12, "poison", "weave"),
+  mimic: monster(250, 69, 14, "physical", "leap"),
+  darkKnight: monster(360, 72, 16, "physical", "charge"),
+  specter: monster(200, 94, 13, "cold"),
+  voidLord: monster(7500, 87, 30, "cold", "charge"),
+
+  // Still available to games with a custom spawn table.
+  bat: { ...monster(20, 60, 1, "poison"), damageMax: 5, dropTable: ["exp"] },
+} satisfies Record<Monster | "bat", EnemyData>;
 
 export interface SpellData {
   id: string;
@@ -73,6 +102,18 @@ export function auraRadius(
 }
 
 export type SpellDB = { [key: string]: SpellData };
+
+const volley = {
+  type: "projectile-target",
+  critChance: 0.1,
+  critMultiplier: 1.5,
+  range: 200,
+  rangeMultiplier: 1,
+  cooldownMultiplier: 1,
+  multiCastCooldown: 0.15,
+  maxPierceCount: 1,
+  lifetime: 1,
+};
 
 export const spellDB: SpellDB = {
   damageAura: {
@@ -164,6 +205,36 @@ export const spellDB: SpellDB = {
     speed: 180,
     maxPierceCount: 2,
     multiCastCooldown: 0.1,
+  },
+  frostFan: {
+    ...volley,
+    id: "frostFan",
+    name: "Frost Fan",
+    description: "Spreads three ice shards toward the nearest enemy.",
+    damageType: "cold",
+    baseDamage: 14,
+    cooldown: 1.6,
+    speed: 245,
+  },
+  starburst: {
+    ...volley,
+    id: "starburst",
+    name: "Starburst",
+    description: "Sends eight stars outward in a ring.",
+    damageType: "light",
+    baseDamage: 19,
+    cooldown: 3.2,
+    speed: 165,
+  },
+  venom: {
+    ...volley,
+    id: "venom",
+    name: "Venom Volley",
+    description: "Fires poison at up to three nearby targets.",
+    damageType: "poison",
+    baseDamage: 20,
+    cooldown: 2.4,
+    speed: 195,
   },
 };
 

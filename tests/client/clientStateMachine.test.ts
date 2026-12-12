@@ -41,7 +41,38 @@ describe("Client State Machine", () => {
     serverEvents.dispatchEvent("joined", { id: testId });
     sm.update(0);
     assert.ok(sm.stateMachine.state instanceof ConnectedState);
-    serverEvents.dispatchEvent("update", { id: testId });
+    serverEvents.dispatchEvent("update", {
+      id: testId,
+      player: { id: testId },
+    });
+    sm.update(0);
+    assert.ok(sm.stateMachine.state instanceof GameLoopState);
+  });
+
+  it("restarts fallen players on the new wave, then stops the arena on a result", () => {
+    const scenes = mock.fn();
+    frontend.setScene = scenes;
+    serverEvents.dispatchEvent("joined", { id: testId });
+    sm.update(0);
+    serverEvents.dispatchEvent("beginMatch", { id: testId, wave: 0 });
+    sm.update(0);
+    serverEvents.dispatchEvent("update", { id: testId, player: null });
+    sm.update(0);
+    serverEvents.dispatchEvent("beginMatch", { id: testId, wave: 1 });
+    sm.update(0);
+    serverEvents.dispatchEvent("gameOver", {
+      victory: false,
+      monstersKilled: 2,
+    });
+    sm.update(0);
+    assert.deepEqual(
+      scenes.mock.calls.map((c) => c.arguments[0]),
+      ["match", "match", "gameOver"],
+    );
+    serverEvents.dispatchEvent("update", { id: testId, player: null });
+    sm.update(0);
+    assert.ok(sm.stateMachine.state instanceof ConnectedState);
+    serverEvents.dispatchEvent("beginMatch", { id: testId, wave: 0 });
     sm.update(0);
     assert.ok(sm.stateMachine.state instanceof GameLoopState);
   });

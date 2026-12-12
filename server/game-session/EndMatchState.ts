@@ -3,10 +3,10 @@ import type { StateMachineData } from "./GameSessionStateMachine";
 import { PreMatchState } from "./PreMatchState";
 
 export class EndMatchState implements State<StateMachineData> {
-  timeRemaining: number;
-  constructor(seconds = 10) {
-    this.timeRemaining = seconds;
-  }
+  constructor(
+    private victory = false,
+    public timeRemaining = 5,
+  ) {}
   update(dt: number, { scene }: StateMachineData): State<StateMachineData> {
     scene.sendEvents();
     this.timeRemaining -= dt;
@@ -19,10 +19,13 @@ export class EndMatchState implements State<StateMachineData> {
     return this;
   }
   enter({ scene }: StateMachineData) {
-    scene.connectionIds().forEach((id) => {
+    scene.readyToJoin.forEach(({ id }) => {
       scene.pushEvent("gameOver", id, {
-        monstersKilled: 2,
+        victory: this.victory,
+        monstersKilled: scene.monstersKilled,
       });
     });
+    // Only an explicit join should start a fresh run after the results screen.
+    scene.readyToJoin = [];
   }
 }

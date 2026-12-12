@@ -31,6 +31,7 @@ import type { PlayerMatchState, ServerGameState, ServerPlayer } from "./types";
 export class ServerScene {
   gameObjectQuadTree: QuadTree<GameObject>;
   gameState: ServerGameState;
+  monstersKilled = 0;
   updates: {
     moves: { [key: string]: PlayerUpdate };
     newPlayers: { id: string; screenName: string }[];
@@ -64,6 +65,7 @@ export class ServerScene {
   }
 
   clearMatchState() {
+    this.monstersKilled = 0;
     this.playerMatchStates = {};
     this.playerUpgradeChoices = {};
   }
@@ -297,8 +299,6 @@ export class ServerScene {
         y: randomBetweenExclusive(0, GAME_HEIGHT),
       });
     }
-    for (const p of this.readyToJoin) {
-      this.updates.newPlayers.push(p);
-    }
+    this.updates.newPlayers = [...this.readyToJoin];
   }
 }
