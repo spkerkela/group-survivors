@@ -22,7 +22,7 @@ export interface ServerEventSystems {
 }
 
 export function initGameEventSystem(
-  io: Server<ToServerEventMap, FromServerEventMap, any>,
+  io: Server<ToServerEventMap, FromServerEventMap>,
   levelData: LevelData,
 ) {
   // ponytail: games live in this process until empty; add persistence for resumable games.
@@ -73,7 +73,7 @@ export function initGameEventSystem(
 
 export function initConnectedClientEventSystem(
   eventSystem: EventSystem,
-  socket: Socket<ToServerEventMap, FromServerEventMap, any>,
+  socket: Socket<ToServerEventMap, FromServerEventMap>,
 ) {
   socket.on("upgradeSelection", (selected) => {
     eventSystem.dispatchEvent("upgradeSelection", selected);

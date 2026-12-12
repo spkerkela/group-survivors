@@ -6,6 +6,7 @@ import type {
   GameOverData,
   MoveUpdate,
   ToServerEventMap,
+  UpgradeChoice,
   UpgradeEvent,
 } from "../common/types";
 import {
@@ -57,9 +58,12 @@ export function initServerEventSystem(
   );
 
   // Listen for upgrade selection and send to server
-  serverEventSystem.addEventListener("upgradeSelection", (selected: any) => {
-    sendUpgradeSelectionMessage(io, selected);
-  });
+  serverEventSystem.addEventListener(
+    "upgradeSelection",
+    (selected: UpgradeChoice[]) => {
+      sendUpgradeSelectionMessage(io, selected);
+    },
+  );
 
   serverEventSystem.addEventListener("upgradeReroll", (levelIndex: number) => {
     sendUpgradeRerollMessage(io, levelIndex);

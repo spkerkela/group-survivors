@@ -15,7 +15,8 @@ if (!isValidGameId(url.searchParams.get("game"))) {
 }
 
 const container = document.getElementById("app");
-const root = createRoot(container!);
+if (!container) throw new Error("Missing #app container");
+const root = createRoot(container);
 root.render(
   <Provider store={store}>
     <main className="game-stage" aria-label="Group Survivors game">

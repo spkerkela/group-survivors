@@ -8,7 +8,7 @@ import type {
 
 // Send selected upgrades to the server (custom event)
 export function sendUpgradeSelectionMessage(
-  socket: Socket<any, any>,
+  socket: Socket<FromServerEventMap, ToServerEventMap>,
   selected: UpgradeChoice[],
 ) {
   socket.emit("upgradeSelection", selected);

@@ -97,9 +97,11 @@ export default function GameContainer() {
       }
     });
 
-    serverEventSystem.addEventListener("preMatch", () => {
+    const showLobby = () => {
       dispatch(setState("lobby"));
-    });
+    };
+    serverEventSystem.addEventListener("preMatch", showLobby);
+    serverEventSystem.addEventListener("disconnect", showLobby);
     serverEventSystem.addEventListener("beginMatch", () => {
       dispatch(setState("match"));
     });

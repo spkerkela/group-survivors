@@ -11,26 +11,31 @@ Script(s) == <<"joined", "frame", "beginMatch", "frame">> \o
              CASE s = "disconnect" -> <<"disconnect">>
                [] s = "gameOver" -> <<"endMatch", "gameOver">>
                [] s = "upgradeResume" -> <<"endMatch", "upgrade", "beginMatch">>
-Target(s) == CASE s = "disconnect" -> "Disconnected"
-              [] s = "gameOver" -> "Connected"
+               [] s = "upgradeDisconnect" -> <<"endMatch", "upgrade", "disconnect">>
+               [] s = "upgradeGameOver" -> <<"endMatch", "upgrade", "gameOver">>
+Target(s) == CASE s \in {"disconnect", "upgradeDisconnect"} -> "Disconnected"
+              [] s \in {"gameOver", "upgradeGameOver"} -> "Connected"
               [] s = "upgradeResume" -> "GameLoop"
 
-\* Exactly the listeners registered in ClientStateMachine.ts, not the intended ones.
-\* GameLoop defines endMatchCallback but does NOT subscribe it.
 Listeners(s) == CASE s = "Disconnected" -> {"joined"}
                  [] s = "Connected" -> {"disconnect", "beginMatch", "update"}
-                 [] s = "GameLoop" -> {"update", "upgrade"}
-                 [] s = "Upgrade" -> {"beginMatch", "gameOver"}
+                 [] s = "GameLoop" -> {"update", "upgrade", "beginMatch", "gameOver", "disconnect"}
+                 [] s = "Upgrade" -> {"beginMatch", "gameOver", "disconnect"}
+
+\* A new wave can start before a frame has entered Upgrade.
+OnEvent(event) ==
+    IF event \notin Listeners(state) THEN flags
+    ELSE IF state = "GameLoop" /\ event = "beginMatch" THEN flags \ {"upgrade"}
+    ELSE flags \cup {event}
 
 FrameState ==
-    CASE state = "Disconnected" -> IF "joined" \in flags THEN "Connected" ELSE state
-      [] state = "Connected" ->
-           IF "disconnect" \in flags THEN "Disconnected"
-           ELSE IF "beginMatch" \in flags \/ "update" \in flags THEN "GameLoop" ELSE state
-      [] state = "GameLoop" -> IF "upgrade" \in flags THEN "Upgrade" ELSE state
-      [] state = "Upgrade" ->
-           IF "beginMatch" \in flags THEN "GameLoop"
-           ELSE IF "gameOver" \in flags THEN "Connected" ELSE state
+    IF "disconnect" \in flags THEN "Disconnected"
+    ELSE IF "gameOver" \in flags THEN "Connected"
+    ELSE CASE state = "Disconnected" -> IF "joined" \in flags THEN "Connected" ELSE state
+           [] state = "Connected" ->
+                IF "beginMatch" \in flags \/ "update" \in flags THEN "GameLoop" ELSE state
+           [] state = "GameLoop" -> IF "upgrade" \in flags THEN "Upgrade" ELSE state
+           [] state = "Upgrade" -> IF "beginMatch" \in flags THEN "GameLoop" ELSE state
 FrameFlags == IF FrameState # state THEN {} ELSE flags
 
 Init == /\ scenario \in Scenarios /\ position = 1
@@ -41,7 +46,7 @@ Deliver == /\ position <= Len(Script(scenario))
               IN IF event = "frame"
                  THEN /\ state' = FrameState /\ flags' = FrameFlags
                  ELSE /\ state' = state
-                      /\ flags' = IF event \in Listeners(state) THEN flags \cup {event} ELSE flags
+                      /\ flags' = OnEvent(event)
            /\ position' = position + 1
            /\ UNCHANGED scenario
 
@@ -50,10 +55,11 @@ Frame == /\ state' = FrameState /\ flags' = FrameFlags
 Next == Deliver \/ Frame
 Spec == Init /\ [][Next]_vars /\ WF_vars(Deliver) /\ WF_vars(Frame)
 
-TypeOK == /\ scenario \in {"disconnect", "gameOver", "upgradeResume"}
+TypeOK == /\ scenario \in {"disconnect", "gameOver", "upgradeResume",
+                            "upgradeDisconnect", "upgradeGameOver"}
           /\ position \in 1..(Len(Script(scenario)) + 1)
           /\ state \in {"Disconnected", "Connected", "GameLoop", "Upgrade"}
           /\ flags \subseteq Listeners(state)
 \* After delivery stops, animation frames must eventually catch up and stay there.
-Converges == (position > Len(Script(scenario))) ~> (state = Target(scenario))
+Converges == (position > Len(Script(scenario))) ~> (state = Target(scenario) /\ FrameState = state)
 =============================================================================

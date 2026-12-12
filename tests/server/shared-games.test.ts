@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
@@ -21,7 +22,8 @@ describe("shared games", () => {
     server = new Server(http, { parser });
     stopGames = initGameEventSystem(server, levelData);
     clients = [];
-    await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
+    http.listen(0, "127.0.0.1");
+    await once(http, "listening");
     url = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
   });
 
@@ -61,10 +63,11 @@ describe("shared games", () => {
   }
 
   async function disconnect(client: Socket) {
+    assert.ok(client.id);
+    const socket = server.sockets.sockets.get(client.id);
+    assert.ok(socket);
     const disconnected = new Promise<void>((resolve) => {
-      server.sockets.sockets
-        .get(client.id!)!
-        .once("disconnect", () => resolve());
+      socket.once("disconnect", () => resolve());
     });
     client.disconnect();
     await disconnected;

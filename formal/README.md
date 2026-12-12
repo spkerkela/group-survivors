@@ -20,20 +20,17 @@ export TLA2TOOLS_JAR=/tmp/tla2tools-1.7.4.jar
 npm run verify:tla
 ```
 
-**The full command currently exits 1: Client has real counterexamples.** The
-runner checks all three models even if one fails; it never treats an expected
-counterexample as a verification pass. TLC's trace is printed to stdout.
+The runner checks all three models even if one fails. It prints each
+counterexample to stdout and exits with a nonzero status on failure.
 
 ```sh
-npm run verify:tla -- GameSession Spell  # currently passes
-npm run verify:tla -- Client             # currently fails
+npm run verify:tla -- GameSession Spell
+npm run verify:tla -- Client
 node --import tsx --test formal/client-counterexamples.test.ts
 ```
 
-The last command replays three failing traces against the actual client class.
-Those are **characterization checks of existing defects**, not passing checks of
-desired behavior. When fixing a defect, update the model to match the code and
-replace its characterization with a regression asserting the desired state.
+The last command replays the client scenarios against the TypeScript class
+and checks that it reaches the expected state.
 
 ## Models and source mapping
 
@@ -105,26 +102,19 @@ screen update does not establish that the Phaser state machine transitioned.
 This is not a composed server/network/client proof; protocol scripts are explicit
 inputs. To isolate a trace, set `Scenarios` in `Client.cfg` to one scenario name.
 
-## Findings in the current code
+| Scenario            | Ordered events after match start    | Expected state |
+| ------------------- | ----------------------------------- | -------------- |
+| `disconnect`        | `disconnect`                        | Disconnected   |
+| `gameOver`          | `endMatch`, `gameOver`              | Connected      |
+| `upgradeResume`     | `endMatch`, `upgrade`, `beginMatch` | GameLoop       |
+| `upgradeDisconnect` | `endMatch`, `upgrade`, `disconnect` | Disconnected   |
+| `upgradeGameOver`   | `endMatch`, `upgrade`, `gameOver`   | Connected      |
 
-| Scenario | Event suffix before the next frame | Expected | Actual |
-| --- | --- | --- | --- |
-| `disconnect` | `disconnect` | Disconnected | GameLoop |
-| `gameOver` | `endMatch`, `gameOver` | Connected | GameLoop |
-| `upgradeResume` | `endMatch`, `upgrade`, `beginMatch` | GameLoop | Upgrade |
-
-`GameLoopState` does not register disconnect/gameOver listeners; its
-`endMatchCallback` is defined but never registered. In the third trace,
-`beginMatch` arrives before a frame installs UpgradeState's listener, so it is
-lost. This can matter when animation frames are delayed across a server phase
-change. Further frames alone cannot recover any of these three traces.
-
-Observed with TLC 1.7.4: GameSession passed over **5,288** distinct states; Spell
-passed over **101**. Client explored **31** states and failed convergence. All
-three scenarios also failed individually and were reproduced against TypeScript.
-The 20 focused existing state-machine/upgrade/spell tests passed. Temporary model
-mutations (dropping an awarded level and removing the cast cap) were rejected by
-ConservedLevels and TypeOK respectively.
+TLC checks these sequences with and without a frame between events. A
+`beginMatch` received in GameLoop clears a pending upgrade. Both GameLoop
+and Upgrade prioritize `disconnect`, then `gameOver`, over wave transitions.
+After the last event, the client must reach the expected state and remain
+there on subsequent frames.
 
 ## Extending verification
 

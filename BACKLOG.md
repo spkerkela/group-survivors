@@ -18,4 +18,3 @@
   - [x] When generating upgrade choices:
     - [x] If limit reached, only offer upgrades for existing spells/passives.
     - [x] If limit not reached, can offer new spells/passives.
-

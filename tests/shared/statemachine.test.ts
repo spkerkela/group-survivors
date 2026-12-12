@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import StateMachine, { type State } from "../../common/StateMachine";
 
 class FirstState implements State<number> {
-  update(dt: number, data: number): State<number> {
+  update(_dt: number, data: number): State<number> {
     data += 1;
 
     if (data > 2) {
@@ -16,16 +16,16 @@ class FirstState implements State<number> {
 class SecondState implements State<number> {
   calledEnter = false;
   calledExit = false;
-  update(dt: number, data: number): State<number> {
+  update(_dt: number, data: number): State<number> {
     if (data > 10) {
       return new FirstState();
     }
     return this;
   }
-  enter(data?: number): void {
+  enter(): void {
     this.calledEnter = true;
   }
-  exit(data?: number): void {
+  exit(): void {
     this.calledExit = true;
   }
 }
