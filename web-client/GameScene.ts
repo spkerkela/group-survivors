@@ -6,7 +6,7 @@ import {
   NUMBER_SCALE,
 } from "../common/constants";
 import type EventSystem from "../common/EventSystem";
-import { chooseRandom, randomBetweenExclusive } from "../common/random";
+import { randomBetweenExclusive } from "../common/random";
 import type {
   ClientGameState,
   DamageEvent,
@@ -19,6 +19,7 @@ import type {
   SpellDamageEvent,
   StaticObject,
 } from "../common/types";
+import { ArenaFx, reducedMotion } from "./arenaFx";
 import { assets, sounds, spriteSheets } from "./assets";
 import { globalEventSystem } from "./eventSystems";
 import {
@@ -35,6 +36,7 @@ import {
   updatePlayer,
 } from "./middleware";
 import { colorFromDamageType } from "./phaser-middleware";
+import { playCue } from "./sound";
 import { createTerrain } from "./terrain";
 
 export class GameScene extends Phaser.Scene implements Middleware {
@@ -54,21 +56,8 @@ export class GameScene extends Phaser.Scene implements Middleware {
       enemy,
       instantiateEnemy,
     ) as Phaser.GameObjects.Sprite;
-    if (enemy.boss && enemy.maxHp) {
-      const bar = sprite.getData("healthBar") as Phaser.GameObjects.Graphics;
-      bar
-        .clear()
-        .fillStyle(0x160d23)
-        .fillRect(enemy.x - 17, enemy.y - 23, 34, 5);
-      bar
-        .fillStyle(0xff5863)
-        .fillRect(
-          enemy.x - 16,
-          enemy.y - 22,
-          32 * Math.max(0, enemy.hp / enemy.maxHp),
-          3,
-        );
-    }
+    sprite.setData("chargeVector", enemy.chargeVector);
+    if (enemy.boss) sprite.setData("boss", true);
   }
   updatePickUp(gem: PickUp): void {
     updateGameObject(this, gem.id, gem, instantiatePickUp);
@@ -146,6 +135,7 @@ export class GameScene extends Phaser.Scene implements Middleware {
     );
   }
 
+  private arena!: ArenaFx;
   private lastState?: ClientGameState;
   private lastSound = 0;
   private playEffect(key: string, volume: number) {
@@ -159,9 +149,8 @@ export class GameScene extends Phaser.Scene implements Middleware {
     this.data.set("gameState", data.gameState);
     this.fitCamera();
     this.scale.on("resize", this.fitCamera, this);
-    this.cameras.main
-      .centerOn(GAME_WIDTH / 2, GAME_HEIGHT / 2)
-      .fadeFrom(350, 0, 0, 0);
+    this.cameras.main.centerOn(GAME_WIDTH / 2, GAME_HEIGHT / 2);
+    if (!reducedMotion()) this.cameras.main.fadeFrom(350, 0, 0, 0);
     spriteSheets.forEach(({ id, frames }) => {
       if (this.anims.exists(id)) return;
       this.anims.create({
@@ -172,9 +161,6 @@ export class GameScene extends Phaser.Scene implements Middleware {
         }),
         frameRate: frames === 4 ? 8 : 4,
       });
-    });
-    this.input.keyboard.on("keydown-M", (event: KeyboardEvent) => {
-      if (!event.repeat) this.sound.mute = !this.sound.mute;
     });
     this.inputKeys = this.input.keyboard.addKeys({
       north: Phaser.Input.Keyboard.KeyCodes.UP,
@@ -188,6 +174,7 @@ export class GameScene extends Phaser.Scene implements Middleware {
     }) as { [key: string]: Phaser.Input.Keyboard.Key };
 
     createTerrain(this, data.gameState.wave);
+    this.arena = new ArenaFx(this);
     this.lastState = undefined;
     // Keep the hero centered at the edge, with the impassable area dark.
     const outside = this.add.graphics().setDepth(-2).fillStyle(0x08091d, 0.86);
@@ -196,6 +183,7 @@ export class GameScene extends Phaser.Scene implements Middleware {
       .fillRect(-400, GAME_HEIGHT, GAME_WIDTH + 800, 300)
       .fillRect(-400, 0, 400, GAME_HEIGHT)
       .fillRect(GAME_WIDTH, 0, 400, GAME_HEIGHT);
+    let nextShake = 0;
     const damageCallback: (data: DamageEvent) => void = ({
       amount,
       damageType,
@@ -203,11 +191,29 @@ export class GameScene extends Phaser.Scene implements Middleware {
       const gameState = this.data.get("gameState") as ClientGameState;
       const player = gameState.players.find((p) => p.id === gameState.id);
       if (!player) return;
-      const color = colorFromDamageType(damageType);
-      this.showDamage(amount, player, color);
+      this.arena.impact(player, colorFromDamageType(damageType), false);
+      this.arena.label(
+        player,
+        `-${Math.round(amount * NUMBER_SCALE)}`,
+        "#ff7685",
+        true,
+        -27,
+      );
       this.flashWhite(player.id);
-      this.cameras.main.flash(80, 110, 20, 35);
-      this.cameras.main.shake(70, 0.003);
+      if (
+        amount >= player.maxHp * 0.1 &&
+        this.time.now >= nextShake &&
+        !reducedMotion()
+      ) {
+        // Phaser scales offsets by viewport size and zoom. Limit heavy hits
+        // to one pixel of world movement, even on large displays.
+        const camera = this.cameras.main;
+        camera.shake(
+          40,
+          1 / (Math.max(camera.width, camera.height) * camera.zoom),
+        );
+        nextShake = this.time.now + 1000;
+      }
       this.playEffect("hit", 0.15);
     };
     this.serverEventSystem.addEventListener("damage", damageCallback);
@@ -215,7 +221,7 @@ export class GameScene extends Phaser.Scene implements Middleware {
     const spellCallBack: (s: SpellDamageEvent) => void = (data) => {
       const color = colorFromDamageType(data.damageType);
 
-      this.showDamageToTarget(data.targetId, data.damage, color);
+      this.showDamageToTarget(data.targetId, data.damage, color, data.critical);
       this.flashWhite(data.targetId);
       this.playEffect("hit", 0.15);
     };
@@ -244,15 +250,20 @@ export class GameScene extends Phaser.Scene implements Middleware {
       id: gameState.id,
     });
     if (gameState !== this.lastState) {
-      if (
-        gameState.player &&
-        this.lastState?.player &&
-        (gameState.player.gold > this.lastState.player.gold ||
-          gameState.player.experience > this.lastState.player.experience ||
-          gameState.player.hp > this.lastState.player.hp)
-      ) {
-        this.playEffect("pickup", 0.2);
+      const player = gameState.player;
+      const previous = this.lastState?.player;
+      if (player && previous) {
+        this.arena.rewards(player, previous);
+        if (player.pendingLevels > previous.pendingLevels) playCue("level");
+        if (
+          player.gold > previous.gold ||
+          player.experience > previous.experience ||
+          player.hp > previous.hp
+        )
+          this.playEffect("pickup", 0.2);
       }
+      if (player && gameState.strike && !this.lastState?.strike)
+        playCue("warning");
       this.lastState = gameState;
       updateMiddleWare(gameState, this);
     }
@@ -268,43 +279,40 @@ export class GameScene extends Phaser.Scene implements Middleware {
 
       this.cameras.main.startFollow(player, true);
     }
+    this.arena.draw(
+      player instanceof Phaser.GameObjects.Container ? player : null,
+      gameState.strike,
+    );
   }
 
-  showDamageToTarget(targetId: string, amount: number, color = "red") {
+  showDamageToTarget(
+    targetId: string,
+    amount: number,
+    color = "#fff6da",
+    critical = false,
+  ) {
     const target = this.children.getByName(targetId);
     if (target instanceof Phaser.GameObjects.Sprite) {
-      this.showDamage(amount, target, color);
-      target.emit("takeDamage", amount);
+      this.arena.impact(target, color, critical);
+      const anchor = !target.getData("boss")
+        ? target
+        : { x: target.x, y: target.y - 22 };
+      this.showDamage(amount, anchor, color, critical);
     }
   }
-  showDamage(amount: number, position: Position, color = "red") {
-    const amountWithScale = Math.round(amount * NUMBER_SCALE);
-    const text = this.add.text(
-      position.x,
-      position.y - 11,
-      `${amountWithScale.toLocaleString()}`,
-      {
-        color: color,
-        fontFamily: "Arial",
-        fontStyle: "bold",
-        fontSize: "9px",
-        resolution: 2,
-        stroke: "#000000",
-        strokeThickness: 2,
-      },
+  showDamage(
+    amount: number,
+    position: Position,
+    color = "#fff6da",
+    critical = false,
+  ) {
+    const value = Math.round(amount * NUMBER_SCALE).toLocaleString();
+    this.arena.label(
+      position,
+      critical ? `${value}!` : value,
+      critical ? "#ffe372" : color,
+      critical,
     );
-    text.setDepth(10).setOrigin(0.5, 0.5);
-    this.tweens.add({
-      targets: text,
-      y: position.y - chooseRandom([26, 32, 38]),
-      x: position.x + chooseRandom([-10, 0, 10]),
-      alpha: 0,
-      duration: 520,
-      ease: "Power1",
-      onComplete: () => {
-        text.destroy();
-      },
-    });
   }
   getInputState() {
     const keys = this.inputKeys;
@@ -313,6 +321,7 @@ export class GameScene extends Phaser.Scene implements Middleware {
     const dy = pointer.isDown ? pointer.y - pointer.downY : 0;
     const x = Math.abs(dx) > Math.max(9, Math.abs(dy) * 0.4) ? dx : 0;
     const y = Math.abs(dy) > Math.max(9, Math.abs(dx) * 0.4) ? dy : 0;
+    this.arena.stick(pointer, x, y);
     return {
       up: keys.up.isDown || keys.north.isDown || y < 0,
       down: keys.down.isDown || keys.south.isDown || y > 0,
@@ -326,7 +335,11 @@ export class GameScene extends Phaser.Scene implements Middleware {
       object instanceof Phaser.GameObjects.Container
         ? object.getData("model")
         : object;
-    if (target instanceof Phaser.GameObjects.Sprite) {
+    if (
+      target instanceof Phaser.GameObjects.Sprite &&
+      !target.isTinted &&
+      !reducedMotion()
+    ) {
       target.setTintFill(0xffffff);
       this.tweens.add({
         targets: target,

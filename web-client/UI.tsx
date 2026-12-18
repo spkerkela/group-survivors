@@ -1,15 +1,34 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useState } from "react";
 import { stages } from "../common/campaign";
-import { spellDB } from "../common/data";
+import { MAX_ACTIVE_SPELLS, spellDB } from "../common/data";
 import type { PowerUp } from "../common/types";
+import ArenaMap from "./ArenaMap";
 import { useAppSelector } from "./hooks";
 import JoinGame, { Icon } from "./Lobby";
+import SoundButton from "./SoundButton";
 import { serverEventSystem } from "./serverEventSystem";
+import { playCue, toggleSound } from "./sound";
 
 export default function UI() {
-  const game = useAppSelector((state) => state.game);
+  const screen = useAppSelector((state) => state.game.state);
+  useEffect(() => {
+    const mute = (e: KeyboardEvent) => {
+      if (
+        !e.repeat &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        e.key.toLowerCase() === "m" &&
+        !(e.target instanceof HTMLInputElement && e.target.type === "text")
+      ) {
+        toggleSound();
+      }
+    };
+    window.addEventListener("keydown", mute);
+    return () => window.removeEventListener("keydown", mute);
+  }, []);
   const ui = (() => {
-    switch (game.state) {
+    switch (screen) {
       case "lobby":
         return <JoinGame />;
       case "match":
@@ -23,7 +42,7 @@ export default function UI() {
     }
   })();
   return (
-    <div id="ui" data-screen={game.state}>
+    <div id="ui" data-screen={screen}>
       {ui}
     </div>
   );
@@ -31,6 +50,8 @@ export default function UI() {
 
 function GameOver() {
   const { result, wave } = useAppSelector((state) => state.game);
+  const level = useAppSelector((state) => state.level.level);
+  const gold = useAppSelector((state) => state.gold.gold);
   return (
     <section className="frame game-over" aria-labelledby="game-over-title">
       <Icon id={result?.victory ? "diamond" : "skull"} />
@@ -38,11 +59,36 @@ function GameOver() {
       <p>
         Wave {wave} of {stages.length} · {stages[wave - 1]?.name}
       </p>
-      <p>{result?.monstersKilled ?? 0} monsters defeated by your party</p>
+      <Route wave={wave} />
+      <div className="run-totals">
+        <div>
+          <strong>{result?.monstersKilled ?? 0}</strong>Party kills
+        </div>
+        <div>
+          <strong>{level}</strong>Level
+        </div>
+        <div>
+          <strong>{gold}</strong>Gold
+        </div>
+      </div>
+      <ActiveSpells />
       <p role="status" className="waiting-note">
         Returning to the lobby shortly…
       </p>
     </section>
+  );
+}
+
+function Route({ wave }: { wave: number }) {
+  return (
+    <div className="route" aria-hidden="true">
+      {stages.map((stage, i) => (
+        <i
+          key={stage.name}
+          className={`${i < wave ? "reached" : ""} ${stage.boss ? "gate" : ""}`}
+        />
+      ))}
+    </div>
   );
 }
 
@@ -59,6 +105,7 @@ function SpellPowerUp({
   spellId: string;
 }) {
   const spell = spellDB[spellId];
+  const level = useAppSelector((state) => state.activeSpells.spells[spellId]);
   if (!powerUp) {
     return (
       <span className="power-up-card">
@@ -99,7 +146,10 @@ function SpellPowerUp({
   return (
     <span className="power-up-card">
       <span className="power-up-card-spell">{spell.name}</span>
-      <span className="power-up-card-title">{powerUpTitle}</span>
+      <span className="power-up-card-title">
+        {powerUpTitle}
+        {level && ` · Lv. ${level} → ${level + 1}`}
+      </span>
       <span className="power-up-card-value">
         {powerUp.type === "cooldown" ? "−" : "+"}
         {powerUp.type === "additionalCast"
@@ -111,12 +161,31 @@ function SpellPowerUp({
   );
 }
 
+function Loadout() {
+  const weapons = useAppSelector((state) => state.activeSpells.spells);
+  const ids = Object.keys(weapons);
+  if (!ids.length) return null;
+  return (
+    <div className="build">
+      <span className="used">
+        Weapons {ids.length}/{MAX_ACTIVE_SPELLS}
+      </span>
+      {ids.map((id) => (
+        <span key={id} title={`${spellDB[id].name} · Lv. ${weapons[id]}`}>
+          <Icon id={id} />
+        </span>
+      ))}
+    </div>
+  );
+}
+
 function Upgrade() {
   const wave = useAppSelector((state) => state.game.wave);
   const { choices, remaining, rerollCost, timeLeft } = useAppSelector(
     (state) => state.upgradeChoices,
   );
   const { gold } = useAppSelector((state) => state.gold);
+  useEffect(() => playCue("clear"), []);
   const [confirmed, setConfirmed] = useState(false);
   const [rerolling, setRerolling] = useState(false);
   const focusLevel = useCallback((fieldset: HTMLFieldSetElement | null) => {
@@ -136,6 +205,7 @@ function Upgrade() {
   function handleSelect(upgradeId: string) {
     if (confirmed || rerolling) return;
     setSelected(upgradeId);
+    playCue("select");
   }
 
   function handleConfirm() {
@@ -145,6 +215,7 @@ function Upgrade() {
     );
     if (selectedChoices.every(Boolean) && serverEventSystem) {
       serverEventSystem.dispatchEvent("upgradeSelection", selectedChoices);
+      playCue("confirm");
       setConfirmed(true);
     }
   }
@@ -157,10 +228,43 @@ function Upgrade() {
       serverEventSystem &&
       gold >= rerollCost
     ) {
+      playCue("roll");
       setRerolling(true);
       serverEventSystem.dispatchEvent("upgradeReroll", 0);
     }
   }
+
+  const shortcut = useEffectEvent((event: KeyboardEvent) => {
+    if (
+      confirmed ||
+      rerolling ||
+      event.repeat ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey
+    )
+      return;
+    if (/^[1-4]$/.test(event.key)) {
+      const choice = choiceGroup?.[Number(event.key) - 1];
+      if (choice) {
+        handleSelect(choice.id);
+        document
+          .querySelectorAll<HTMLInputElement>(".upgrade-choice-wrapper input")
+          [Number(event.key) - 1]?.focus();
+      }
+    } else if (
+      event.key === "Enter" &&
+      !(event.target instanceof HTMLButtonElement)
+    ) {
+      event.preventDefault();
+      handleConfirm();
+    }
+  });
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => shortcut(event);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   return (
     <section className="frame upgrade-ui" aria-labelledby="upgrade-title">
@@ -178,7 +282,7 @@ function Upgrade() {
         </div>
         {timeLeft !== null && (
           <div
-            className="timer-chip"
+            className={timeLeft <= 10 ? "timer-chip urgent" : "timer-chip"}
             role="timer"
             aria-label="Upgrade time remaining"
           >
@@ -187,11 +291,13 @@ function Upgrade() {
           </div>
         )}
       </header>
+      <Route wave={wave} />
       <div className="upgrade-toolbar">
         <span className="upgrade-ui-gold">
           <Icon id="gold" />
           Gold: {gold}
         </span>
+        <Loadout />
         <button
           type="button"
           className="upgrade-reroll-btn secondary-button"
@@ -216,7 +322,7 @@ function Upgrade() {
               {remaining} {remaining === 1 ? "upgrade" : "upgrades"} remaining
             </legend>
             <div className="upgrade-choices-row">
-              {choiceGroup.map((data) => (
+              {choiceGroup.map((data, index) => (
                 <label
                   key={data.id}
                   className={`upgrade-choice-wrapper ${selected === data.id ? "selected" : ""}`}
@@ -228,6 +334,7 @@ function Upgrade() {
                     checked={selected === data.id}
                     onChange={() => handleSelect(data.id)}
                   />
+                  <kbd>{index + 1}</kbd>
                   <Icon id={data.spellId} />
                   <SpellPowerUp powerUp={data.powerUp} spellId={data.spellId} />
                   <span className="choice-state" aria-hidden="true">
@@ -240,6 +347,11 @@ function Upgrade() {
         )}
       </div>
       <footer className="upgrade-footer">
+        {!confirmed && choiceGroup && (
+          <span className="keyboard-hint muted">
+            Press 1–{choiceGroup.length} to select · Enter to confirm
+          </span>
+        )}
         <div role="status" className="waiting-note">
           {confirmed &&
             (remaining > 1
@@ -270,9 +382,18 @@ function Upgrade() {
 function MatchUI() {
   const wave = useAppSelector((state) => state.game.wave);
   const stage = stages[wave - 1];
-  const currentHealth = useAppSelector((state) => state.health.currentHealth);
+  const { currentHealth, maxHealth } = useAppSelector((state) => state.health);
+  const starter = useAppSelector(
+    (state) => Object.keys(state.activeSpells.spells)[0],
+  );
   return (
-    <div className="match-ui">
+    <div
+      className={
+        currentHealth > 0 && currentHealth <= maxHealth * 0.25
+          ? "match-ui danger"
+          : "match-ui"
+      }
+    >
       {stage && (
         <div className="stage-intro" key={wave}>
           <span className="eyebrow">
@@ -283,10 +404,21 @@ function MatchUI() {
       )}
       <div className="hud-top">
         <div className="bars">
-          <HealthBar />
-          <ExperienceBar />
+          {starter && (
+            <div className={`portrait ${starter}`} aria-hidden="true" />
+          )}
+          <div className="resources">
+            <HealthBar />
+            <ExperienceBar />
+          </div>
         </div>
-        <MatchStatus />
+        <div className="wave-info">
+          <div className="wave-controls">
+            <MatchStatus />
+            <SoundButton />
+          </div>
+          <ArenaMap />
+        </div>
       </div>
       {currentHealth <= 0 && (
         <div role="status" className="death-notice">
@@ -299,6 +431,7 @@ function MatchUI() {
         <div className="player-stats">
           <PlayerLevel />
           <Gold />
+          <Kills />
         </div>
         <ActiveSpells />
       </div>
@@ -325,23 +458,39 @@ function ActiveSpells() {
   );
 }
 
+function Kills() {
+  const kills = useAppSelector((state) => state.game.arena?.kills ?? 0);
+  return (
+    <div className="kills">
+      <Icon id="skull" /> <span className="stat-label">Party kills</span>{" "}
+      <strong key={kills}>{kills}</strong>
+    </div>
+  );
+}
+
 function MatchStatus() {
-  const game = useAppSelector((state) => state.game);
+  const wave = useAppSelector((state) => state.game.wave);
+  const timeLeft = useAppSelector((state) => state.game.timeLeft);
   return (
     <div className="match-status">
-      {game.wave > 0 && (
+      {wave > 0 && (
         <>
           <div id="wave">
-            <span className="stat-label">{stages[game.wave - 1]?.name}</span>
+            <span className="stat-label">{stages[wave - 1]?.name}</span>
             <strong>
-              Wave {game.wave}/{stages.length}
+              Wave {wave}/{stages.length}
             </strong>
           </div>
-          <div id="timeRemaining" role="timer" aria-label="Wave time remaining">
+          <div
+            id="timeRemaining"
+            className={timeLeft <= 5 ? "urgent" : ""}
+            role="timer"
+            aria-label="Wave time remaining"
+          >
             <span className="stat-label">
-              {stages[game.wave - 1]?.boss ? "Boss wave" : "Time"}
+              {stages[wave - 1]?.boss ? "Boss wave" : "Time"}
             </span>
-            <strong>{formatTime(game.timeLeft)}</strong>
+            <strong>{formatTime(timeLeft)}</strong>
           </div>
         </>
       )}
@@ -430,7 +579,8 @@ function Gold() {
   return (
     <div id="gold">
       <Icon id="gold" />
-      <span className="stat-label">Gold</span> <strong>{gold.gold}</strong>
+      <span className="stat-label">Gold</span>{" "}
+      <strong key={gold.gold}>{gold.gold}</strong>
     </div>
   );
 }

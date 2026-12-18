@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { io } from "socket.io-client";
 import parser from "socket.io-msgpack-parser";
+import { stages } from "../common/campaign";
 import EventSystem from "../common/EventSystem";
 import { experienceRequiredForLevel } from "../common/shared";
 import type {
@@ -10,13 +11,20 @@ import type {
   UpgradeEvent,
 } from "../common/types";
 import ClientStateMachine from "./ClientStateMachine";
-import { initServerEventSystem } from "./eventSystems";
+import { globalEventSystem, initServerEventSystem } from "./eventSystems";
 import { useAppDispatch } from "./hooks";
 import PhaserMiddleware from "./phaser-middleware";
 import { setServerEventSystem } from "./serverEventSystem";
+import { isMuted, onSoundChange, playCue } from "./sound";
 import { setActiveSpells } from "./state/activeSpellsSlice";
 import { setExperience } from "./state/experienceSlice";
-import { setResult, setState, setTimeLeft, setWave } from "./state/gameSlice";
+import {
+  setArena,
+  setResult,
+  setState,
+  setTimeLeft,
+  setWave,
+} from "./state/gameSlice";
 import { setGold } from "./state/goldSlice";
 import { setHealth } from "./state/healthSlice";
 import { set } from "./state/levelSlice";
@@ -46,7 +54,20 @@ export default function GameContainer() {
 
     serverEventSystem.addEventListener(
       "update",
-      ({ player, wave, waveSecondsRemaining }: ClientGameState) => {
+      ({
+        player,
+        wave,
+        waveSecondsRemaining,
+        arena,
+        enemies,
+      }: ClientGameState) => {
+        if (arena) {
+          // Reuse the local interest set for radar; don't send enemy positions twice.
+          const contacts = enemies
+            .filter((e) => e.alive && !e.boss)
+            .map(({ x, y }) => ({ x, y }));
+          dispatch(setArena({ ...arena, contacts }));
+        }
         const timeRemaining = Math.ceil(waveSecondsRemaining);
         dispatch(setTimeLeft(timeRemaining));
         dispatch(setWave(wave + 1));
@@ -98,13 +119,20 @@ export default function GameContainer() {
     });
 
     const showLobby = () => {
+      globalEventSystem.dispatchEvent("enableJoinUI");
       dispatch(setState("lobby"));
     };
     serverEventSystem.addEventListener("preMatch", showLobby);
     serverEventSystem.addEventListener("disconnect", showLobby);
-    serverEventSystem.addEventListener("beginMatch", () => {
-      dispatch(setState("match"));
-    });
+    serverEventSystem.addEventListener(
+      "beginMatch",
+      ({ wave }: ClientGameState) => {
+        playCue(stages[wave]?.boss ? "boss" : "wave");
+        dispatch(setWave(wave + 1));
+        dispatch(setArena(undefined));
+        dispatch(setState("match"));
+      },
+    );
     serverEventSystem.addEventListener("upgrade", (data: UpgradeEvent) => {
       dispatch(setState("upgrade"));
       dispatch(setUpgradeChoices(data));
@@ -116,13 +144,19 @@ export default function GameContainer() {
       },
     );
     serverEventSystem.addEventListener("gameOver", (result: GameOverData) => {
+      playCue(result.victory ? "victory" : "defeat");
       dispatch(setResult(result));
       dispatch(setState("gameOver"));
     });
-    const sm = new ClientStateMachine(
-      serverEventSystem,
-      new PhaserMiddleware(ref.current, serverEventSystem),
-    );
+    const frontend = new PhaserMiddleware(ref.current, serverEventSystem);
+    const sm = new ClientStateMachine(serverEventSystem, frontend);
+    const game = frontend.phaserInstance;
+    const syncMute = () => {
+      if (game?.sound) game.sound.mute = isMuted();
+    };
+    syncMute();
+    game?.events.once("ready", syncMute);
+    const unsubscribe = onSoundChange(syncMute);
     let previousTime = Date.now();
     let deltaTime = 0;
 
@@ -132,10 +166,16 @@ export default function GameContainer() {
       previousTime = currentTime;
       deltaTime = elapsedTime / 1000;
       sm.update(deltaTime);
-      requestAnimationFrame(update);
+      frame = requestAnimationFrame(update);
     }
 
-    requestAnimationFrame(update);
+    let frame = requestAnimationFrame(update);
+    return () => {
+      cancelAnimationFrame(frame);
+      unsubscribe();
+      socket.disconnect();
+      game?.destroy(false);
+    };
   }, [dispatch]);
   return (
     <canvas

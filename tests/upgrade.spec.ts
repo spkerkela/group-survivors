@@ -47,6 +47,20 @@ test.beforeEach(async ({ page }) => {
   await page.addScriptTag({ content: uiScript });
 });
 
+test("number keys and Enter select and confirm a single offer", async ({
+  page,
+}) => {
+  await page.getByRole("group").waitFor();
+  await page.keyboard.press("2");
+  await expect(page.getByRole("radio").last()).toBeChecked();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("1");
+  await page.keyboard.press("Enter");
+  expect(
+    await page.evaluate("window.upgradeEvents.map(e => e.data[0].id)"),
+  ).toEqual(["second"]);
+});
+
 test("confirming upgrades shows waiting feedback and locks controls until the next round", async ({
   page,
 }) => {

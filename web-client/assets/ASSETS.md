@@ -27,4 +27,6 @@ Both packs included the same `Important - Read Me.pdf`, kept locally in `7soul/`
 
 ## Other artwork
 
-The new `valley.png` is an original AI-generated lobby backdrop. The five regions use procedural pixel art in `web-client/terrain.ts`. Jersey 10 is bundled locally from `@fontsource/jersey-10` under the SIL Open Font License. The rock, grave, particle pixel, fallback bat and sounds come from the existing project.
+`heroes.webp` and `wordmark.png` are original AI-generated pixel art (Gemini 3.1 Flash Image, text prompts only). The three hero portraits are packed left-to-right at 192 × 192 each; the wordmark is chroma-keyed and scaled. `trim.png` is an original 40 × 40 nine-slice frame. The UI and wave cues are original synthesized notes in `sound.ts`. No new commercial assets are needed.
+
+The existing `valley.png` is an original AI-generated lobby backdrop. The five regions use procedural pixel art in `web-client/terrain.ts`. Jersey 10 is bundled locally from `@fontsource/jersey-10` under the SIL Open Font License. The rock, grave, particle pixel, fallback bat and sounds come from the existing project.

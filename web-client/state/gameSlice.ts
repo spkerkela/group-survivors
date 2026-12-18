@@ -1,5 +1,7 @@
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
-import type { GameOverData } from "../../common/types";
+import type { ArenaSummary, GameOverData, Position } from "../../common/types";
+
+type Radar = ArenaSummary & { contacts: Position[] };
 
 export type UiState = "lobby" | "match" | "upgrade" | "gameOver";
 
@@ -10,8 +12,12 @@ export const gameSlice = createSlice({
     timeLeft: 0,
     wave: 0,
     result: null as GameOverData | null,
+    arena: undefined as Radar | undefined,
   },
   reducers: {
+    setArena: (state, action: PayloadAction<Radar | undefined>) => {
+      state.arena = action.payload;
+    },
     setResult: (state, action: PayloadAction<GameOverData>) => {
       state.result = action.payload;
     },
@@ -27,5 +33,6 @@ export const gameSlice = createSlice({
   },
 });
 
-export const { setResult, setState, setTimeLeft, setWave } = gameSlice.actions;
+export const { setArena, setResult, setState, setTimeLeft, setWave } =
+  gameSlice.actions;
 export default gameSlice.reducer;

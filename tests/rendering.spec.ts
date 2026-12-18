@@ -62,6 +62,29 @@ test("heroes equip their visible skill and the whole roster loads in Phaser", as
   expect(missing).toEqual([]);
 });
 
+test("sound controls persist, leave typing alone and mute Phaser in battle", async ({
+  page,
+}) => {
+  const name = page.getByTestId("name");
+  await name.pressSequentially("Mira");
+  await expect(name).toHaveValue("Mira");
+  await page.getByRole("button", { name: "Mute sound" }).click();
+  await page.reload();
+  await expect(
+    page.getByRole("button", { name: "Enable sound" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Random name" }).click();
+  await page.getByTestId("start").click();
+  await expect(page.locator(".arena-map .self")).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => window.testRenderer.sound.mute))
+    .toBe(true);
+  await page.keyboard.press("m");
+  await expect
+    .poll(() => page.evaluate(() => window.testRenderer.sound.mute))
+    .toBe(false);
+});
+
 test("Phaser menu scenes stay free of placeholder text and align with the UI", async ({
   page,
 }) => {

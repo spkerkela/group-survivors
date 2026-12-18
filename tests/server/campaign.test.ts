@@ -52,6 +52,52 @@ describe("Campaign", () => {
     for (const type of roster) assert.ok(enemyDB[type]);
   });
 
+  it("alternates pressure and collection windows without inflating the wave budget", () => {
+    const { scene, server } = startCampaign();
+    const opening = scene.gameState.enemies.length;
+    const arrivals = () =>
+      scene.monstersKilled +
+      scene.gameState.enemies.filter((e) => e.alive).length;
+    // Stop one tick before the upgrade transition.
+    for (let beat = 0; beat < 2; beat++) {
+      const counts: number[] = [];
+      for (let third = 0; third < 3; third++) {
+        const before = arrivals();
+        const ticks = beat === 1 && third === 2 ? 159 : 160;
+        for (let i = 0; i < ticks; i++) server.update(1 / 32);
+        counts.push(arrivals() - before);
+      }
+      const [steady, surge, recovery] = counts;
+      assert.ok(surge > steady && steady > recovery);
+    }
+    assert.equal(
+      arrivals() - opening,
+      Math.floor(campaignLevel.waveLength / stages[0].spawnRate),
+    );
+  });
+
+  it("marks distant allies and bosses on the map independently of entity culling", () => {
+    const { scene, server } = startCampaign();
+    createTestConnection(scene, "distant").dispatchEvent(
+      "join",
+      "Scout",
+      "dagger",
+    );
+    server.update(0);
+    const scout = scene.gameState.players[1];
+    const boss = scene.gameState.enemies[0];
+    Object.assign(scout, { x: 10, y: 15 });
+    Object.assign(boss, { x: 50, y: 80, boss: true, hp: 3, maxHp: 12 });
+    scene.updateQuadTree();
+    const snapshot = scene.createGameStateMessage("player");
+    assert.equal(
+      snapshot.players.some((p) => p.id === scout.id),
+      false,
+    );
+    assert.deepEqual(snapshot.arena?.allies, [{ x: 10, y: 15 }]);
+    assert.deepEqual(snapshot.arena?.boss, { x: 50, y: 80, health: 25 });
+  });
+
   it("advances all waves with a survival upgrade, ends in victory and waits for replay", () => {
     const { scene, server, player, results, waves } = startCampaign();
     for (const [wave, stage] of stages.entries()) {

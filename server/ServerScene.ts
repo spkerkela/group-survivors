@@ -245,7 +245,25 @@ export class ServerScene {
     };
     const playerVisibleObjects =
       this.gameObjectQuadTree.retrieve(visibleRectangle);
+    const boss = this.gameState.enemies.find((e) => e.alive && e.boss);
     const gameState: ClientGameState = {
+      strike: this.gameState.strike,
+      arena: {
+        kills: this.monstersKilled,
+        allies: this.gameState.players
+          .filter((p) => p.id !== id && p.alive)
+          .map(({ x, y }) => ({ x: Math.round(x), y: Math.round(y) })),
+        ...(player && {
+          self: { x: Math.round(player.x), y: Math.round(player.y) },
+        }),
+        ...(boss?.maxHp && {
+          boss: {
+            x: Math.round(boss.x),
+            y: Math.round(boss.y),
+            health: Math.ceil((100 * boss.hp) / boss.maxHp),
+          },
+        }),
+      },
       wave: this.gameState.wave,
       waveSecondsRemaining: this.gameState.waveSecondsRemaining,
       players: [],

@@ -3,13 +3,35 @@ import { stages } from "../common/campaign";
 import { STARTING_WEAPONS, spellDB } from "../common/data";
 import { globalEventSystem } from "./eventSystems";
 import { useAppDispatch, useAppSelector } from "./hooks";
+import SoundButton from "./SoundButton";
 import { serverEventSystem } from "./serverEventSystem";
-import { reset, set } from "./state/userNameSlice";
+import { playCue } from "./sound";
+import { set } from "./state/userNameSlice";
+
+// A fast way to jump into a shared run without a keyboard.
+const names = [
+  "Ember",
+  "Rowan",
+  "Aster",
+  "Ash",
+  "Briar",
+  "Hazel",
+  "Reed",
+  "Sage",
+  "Pip",
+  "Finn",
+  "Wren",
+  "Ivy",
+];
+function rollName(current: string) {
+  const options = names.filter((n) => n !== current);
+  return options[Math.floor(Math.random() * options.length)];
+}
 
 const heroes: Record<string, { name: string; attack: string }> = {
   missile: {
     name: "Wizard",
-    attack: "Fires a magic bolt at the nearest enemy.",
+    attack: "Fires a powerful bolt at the nearest enemy.",
   },
   damageAura: {
     name: "Knight",
@@ -17,7 +39,7 @@ const heroes: Record<string, { name: string; attack: string }> = {
   },
   dagger: {
     name: "Rogue",
-    attack: "Hits the nearest enemy with quick throws.",
+    attack: "Throws fast daggers with deadly critical hits.",
   },
 };
 
@@ -34,7 +56,10 @@ function FieldGuide() {
       <button
         className="utility"
         type="button"
-        onClick={() => guide.current?.showModal()}
+        onClick={() => {
+          playCue("select");
+          guide.current?.showModal();
+        }}
       >
         <Icon id="book" />
         Field guide
@@ -58,8 +83,15 @@ function FieldGuide() {
         </p>
         <p>
           Move with WASD, arrow keys or drag on the arena. Attacks fire
-          automatically. Collect gems for extra upgrades, gold to reroll and
-          potions to heal. Press M in battle to toggle sound.
+          automatically. Moving pulls in loot from further away. Nearby
+          teammates share gem XP. Save gold to reroll upgrades and use potions
+          to heal.
+        </p>
+        <p>
+          On the map, gold marks you, blue marks allies and red marks enemies.
+          The red diamond is the boss. Sidestep charge arrows and leave red
+          circles before they fill. Survive to earn an upgrade. Press M to
+          toggle sound.
         </p>
         <label htmlFor="region">Campaign route</label>
         <select
@@ -117,6 +149,7 @@ function Invite() {
     try {
       await navigator.clipboard.writeText(window.location.href);
       setCopied(true);
+      playCue("select");
     } catch {
       window.prompt("Copy this link to invite friends", window.location.href);
     }
@@ -129,43 +162,55 @@ function Invite() {
   );
 }
 
+let lastHero = STARTING_WEAPONS[0];
+
 export default function JoinGame() {
   const dispatch = useAppDispatch();
   const { input, sanitized, error, isValid } = useAppSelector(
     (state) => state.userName,
   );
   const [locked, setLocked] = useState(false);
-  const [weapon, setWeapon] = useState(STARTING_WEAPONS[0]);
+  const [weapon, setWeapon] = useState(lastHero);
+  const previous = useAppSelector((state) => state.game.result);
+  function selectHero(id: string) {
+    setWeapon(id);
+    playCue("select");
+  }
 
   useEffect(() => {
     const disable = () => setLocked(true);
-    const enable = () => {
-      setLocked(false);
-      dispatch(reset());
-    };
+    const enable = () => setLocked(false);
     globalEventSystem.addEventListener("disableJoinUI", disable);
     globalEventSystem.addEventListener("enableJoinUI", enable);
     return () => {
       globalEventSystem.removeEventListener("disableJoinUI", disable);
       globalEventSystem.removeEventListener("enableJoinUI", enable);
     };
-  }, [dispatch]);
+  }, []);
 
   function join() {
     if (!isValid || locked || !serverEventSystem) return;
+    lastHero = weapon;
+    playCue("confirm");
     serverEventSystem.dispatchEvent("join", sanitized, weapon);
     globalEventSystem.dispatchEvent("disableJoinUI");
   }
 
   return (
     <section className="lobby" aria-labelledby="lobby-title">
+      <div className="valley" aria-hidden="true">
+        <div className="campfire" />
+        <div className="motes" />
+        <div className={`camper ${weapon}`} />
+      </div>
       <nav>
         <FieldGuide />
-        <Invite />
+        <div className="lobby-actions">
+          <Invite />
+          <SoundButton />
+        </div>
       </nav>
-      <h1 id="lobby-title">
-        Group <span>Survivors</span>
-      </h1>
+      <h1 id="lobby-title">Group Survivors</h1>
       <form
         className="frame camp"
         onSubmit={(event) => {
@@ -173,70 +218,100 @@ export default function JoinGame() {
           join();
         }}
       >
-        <h2 className="ornament">Choose your hero</h2>
-        <div className="heroes">
-          {STARTING_WEAPONS.map((id) => (
-            <button
-              type="button"
-              key={id}
-              disabled={locked}
-              aria-pressed={id === weapon}
-              className="hero"
-              onClick={() => setWeapon(id)}
-            >
-              <span className={`portrait ${id}`} aria-hidden="true" />
-              {heroes[id].name}
-            </button>
-          ))}
-        </div>
-        <div className="starter">
-          <Icon id={weapon} />
-          <div>
-            <select
-              id="starting-weapon"
-              aria-label="Starting weapon"
-              value={weapon}
-              disabled={locked}
-              onChange={(e) => setWeapon(e.target.value)}
-              aria-describedby="starting-weapon-description"
-            >
-              {STARTING_WEAPONS.map((id) => (
-                <option key={id} value={id}>
-                  {spellDB[id].name}
-                </option>
-              ))}
-            </select>
-            <p id="starting-weapon-description">{heroes[weapon].attack}</p>
+        <div className="selection">
+          <h2 className="ornament">Choose your hero</h2>
+          <div className="heroes">
+            {STARTING_WEAPONS.map((id) => (
+              <button
+                type="button"
+                key={id}
+                disabled={locked}
+                aria-pressed={id === weapon}
+                className="hero"
+                onClick={() => selectHero(id)}
+              >
+                <span className={`portrait ${id}`} aria-hidden="true" />
+                <span className="class-name">{heroes[id].name}</span>
+              </button>
+            ))}
+          </div>
+          <div className="starter">
+            <Icon key={weapon} id={weapon} />
+            <div>
+              <select
+                id="starting-weapon"
+                aria-label="Starting weapon"
+                value={weapon}
+                disabled={locked}
+                onChange={(e) => selectHero(e.target.value)}
+                aria-describedby="starting-weapon-description"
+              >
+                {STARTING_WEAPONS.map((id) => (
+                  <option key={id} value={id}>
+                    {spellDB[id].name}
+                  </option>
+                ))}
+              </select>
+              <p id="starting-weapon-description">{heroes[weapon].attack}</p>
+            </div>
           </div>
         </div>
-        <label htmlFor="name">Your survivor name</label>
-        <input
-          autoComplete="off"
-          spellCheck={false}
-          id="name"
-          data-testid="name"
-          type="text"
-          placeholder="Enter your name"
-          maxLength={20}
-          value={input}
-          disabled={locked}
-          aria-invalid={input.length > 0 && !isValid}
-          aria-describedby="error"
-          onChange={(event) => dispatch(set(event.target.value))}
-        />
-        <div id="error" data-testid="error" aria-live="polite">
-          {input.length > 0 && error}
+        <div className="entry">
+          <label htmlFor="name">Your survivor name</label>
+          <div className="name-field">
+            <input
+              autoComplete="off"
+              spellCheck={false}
+              id="name"
+              data-testid="name"
+              type="text"
+              placeholder="Enter your name"
+              maxLength={20}
+              value={input}
+              disabled={locked}
+              aria-invalid={input.length > 0 && !isValid}
+              aria-describedby="error"
+              onChange={(event) => dispatch(set(event.target.value))}
+            />
+            <button
+              type="button"
+              className="roll"
+              disabled={locked}
+              aria-label="Random name"
+              title="Random name"
+              onClick={() => {
+                dispatch(set(rollName(input)));
+                playCue("roll");
+              }}
+            >
+              <svg
+                width="22"
+                height="22"
+                viewBox="0 0 16 16"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <path
+                  fillRule="evenodd"
+                  d="M1 3h2V1h10v2h2v10h-2v2H3v-2H1zM4 4v2h2V4zm6 0v2h2V4zM7 7v2h2V7zm-3 3v2h2v-2zm6 0v2h2v-2z"
+                />
+              </svg>
+            </button>
+          </div>
+          <div id="error" data-testid="error" aria-live="polite">
+            {input.length > 0 && error}
+          </div>
+          <button
+            className="button"
+            id="start"
+            data-testid="start"
+            type="submit"
+            disabled={!isValid || locked}
+          >
+            {locked ? "Joining…" : previous ? "Fight again" : "Join the fight"}
+          </button>
+          {locked && <p role="status">Waiting for the game…</p>}
         </div>
-        <button
-          className="button"
-          id="start"
-          data-testid="start"
-          type="submit"
-          disabled={!isValid || locked}
-        >
-          {locked ? "Joining…" : "Join the fight"}
-        </button>
-        {locked && <p role="status">Waiting for the game…</p>}
       </form>
       <div className="hints">
         <span className="keys">

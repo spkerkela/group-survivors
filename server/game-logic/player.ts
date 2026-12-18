@@ -10,12 +10,21 @@ import type {
 import type { ServerPlayer } from "../types";
 import { updateBots } from "./bots";
 
+// Keep a short grace period for gaps between inputs and for drops already
+// on their way when a player releases the controls.
+const momentum = new WeakMap<Player, number>();
+
+export function hasMomentum(player: Player) {
+  return (momentum.get(player) ?? 0) > 0;
+}
+
 export function updatePlayers(
   players: Player[],
   updates: Updates,
   deltaTime: number,
 ) {
   players.forEach((player) => {
+    const { x, y } = player;
     const update = updates.moves[player.id];
     if (player.alive && update) {
       player.x += update.x * (player.speed * deltaTime);
@@ -25,6 +34,10 @@ export function updatePlayers(
       if (player.y < 0) player.y = 0;
       if (player.x > GAME_WIDTH) player.x = GAME_WIDTH;
       if (player.y > GAME_HEIGHT) player.y = GAME_HEIGHT;
+    }
+    if (player.x !== x || player.y !== y) momentum.set(player, 0.2);
+    else if (hasMomentum(player)) {
+      momentum.set(player, (momentum.get(player) ?? 0) - deltaTime);
     }
     player.invulnerabilityFrames -= deltaTime;
   });

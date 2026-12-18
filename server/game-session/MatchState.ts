@@ -21,6 +21,7 @@ import {
 } from "../game-logic/player";
 import { updateProjectiles } from "../game-logic/projectiles";
 import { addSpellToPlayer, updateSpells } from "../game-logic/spells";
+import { StrikeClock } from "../game-logic/strikes";
 import { generateId } from "../id-generator";
 import logger from "../logger";
 import type { ServerScene } from "../ServerScene";
@@ -34,6 +35,15 @@ export function createMoveUpdate(inputState: InputState): Position {
   const x = (right ? 1 : 0) - (left ? 1 : 0);
   const y = (down ? 1 : 0) - (up ? 1 : 0);
   return normalize(x, y);
+}
+
+// Two beats per campaign wave: steady arrivals, a rush, then room to collect.
+// The equal-length thirds average back to the stage's normal spawn rate.
+function spawnTempo(waveProgress: number) {
+  const beat = (waveProgress * 2) % 1;
+  if (beat < 1 / 3) return 1;
+  if (beat < 2 / 3) return 1.65;
+  return 0.35;
 }
 
 // Enter beside a teammate, including when joining an active wave away from camp.
@@ -63,6 +73,7 @@ function partySpawn(scene: ServerScene, center: Position) {
 export class MatchState implements State<StateMachineData> {
   spawner: Spawner | null = null;
   spawnTicker = 0;
+  private strikes = new StrikeClock();
   matchLogger: Logger;
   wave: number;
   timer: number;
@@ -175,6 +186,17 @@ export class MatchState implements State<StateMachineData> {
       dt,
       this.timer,
     );
+    // The opening meadow teaches movement and pickups before ground attacks.
+    if (stage && this.wave > 0) {
+      const { strike, hits } = this.strikes.update(
+        scene.gameState.players,
+        this.wave,
+        this.timer,
+        !!stage.boss,
+      );
+      scene.gameState.strike = strike;
+      enemyEvents.push(...hits);
+    }
     scene.gameState.players.forEach((p) => {
       if (p.id.startsWith("bot-")) {
         return;
@@ -217,7 +239,7 @@ export class MatchState implements State<StateMachineData> {
       .filter((p) => p.lifetime > 0);
     const { pickUpEvents, levelEvents, expiredPickUps } = updatePickUps(
       scene.gameState.pickUps,
-      scene.gameObjectQuadTree,
+      scene.gameState.players,
       dt,
     );
 
@@ -244,7 +266,8 @@ export class MatchState implements State<StateMachineData> {
       (g) => !expiredPickUps.includes(g.id),
     );
 
-    this.spawnTicker += dt;
+    const tempo = stage ? spawnTempo(this.timer / levelData.waveLength) : 1;
+    this.spawnTicker += dt * tempo;
     const players = scene.gameState.players;
     const partyScale = Math.min(3, 1 + (players.length - 1) * 0.6);
     const interval = stage ? stage.spawnRate / partyScale : levelData.spawnRate;

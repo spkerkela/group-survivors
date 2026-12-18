@@ -39,31 +39,31 @@ export const enemyDB: EnemyDB = {
   frog: monster(18, 54, 4, "physical", "leap"),
   mushroom: monster(21, 34, 3, "poison"),
   flytrap: monster(34, 42, 5, "poison", "leap"),
-  treant: monster(420, 42, 12, "physical", "charge"),
+  treant: monster(540, 42, 12, "physical", "charge"),
 
   zombie: monster(75, 38, 7, "poison"),
   skeleton: monster(48, 54, 6, "physical"),
   ghost: monster(40, 62, 6, "cold", "weave"),
   spider: monster(26, 63, 5, "poison", "leap"),
-  reaper: monster(1400, 62, 16, "cold", "charge"),
+  reaper: monster(1900, 62, 16, "cold", "charge"),
 
   snail: monster(140, 38, 10, "cold"),
   wisp: monster(55, 77, 7, "cold", "weave"),
-  iceVortex: monster(80, 68, 9, "cold", "charge"),
+  iceVortex: monster(125, 68, 9, "cold", "charge"),
   frozenGolem: monster(190, 53, 12, "physical"),
   frostMage: monster(2800, 78, 20, "cold", "weave"),
 
   imp: monster(100, 79, 10, "fire", "leap"),
   fireElemental: monster(160, 64, 10, "fire"),
   tornado: monster(132, 85, 10, "fire", "weave"),
-  demon: monster(235, 68, 13, "fire", "charge"),
-  lavaBrute: monster(4800, 68, 24, "fire", "charge"),
+  demon: monster(350, 68, 13, "fire", "charge"),
+  lavaBrute: monster(6500, 68, 24, "fire", "charge"),
 
   eye: monster(175, 88, 12, "poison", "weave"),
   mimic: monster(250, 69, 14, "physical", "leap"),
-  darkKnight: monster(360, 72, 16, "physical", "charge"),
+  darkKnight: monster(540, 72, 16, "physical", "charge"),
   specter: monster(200, 94, 13, "cold"),
-  voidLord: monster(7500, 87, 30, "cold", "charge"),
+  voidLord: monster(10000, 87, 30, "cold", "charge"),
 
   // Still available to games with a custom spawn table.
   bat: { ...monster(20, 60, 1, "poison"), damageMax: 5, dropTable: ["exp"] },
@@ -262,7 +262,7 @@ export const pickUpDB: PickUpDB = {
   gold: {
     name: "Gold",
     type: "gold",
-    value: 25,
+    value: 2,
     visual: "gold",
   },
 };

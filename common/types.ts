@@ -1,4 +1,12 @@
+export interface Strike {
+  centers: Position[];
+  radius: number;
+  // 0..1: warning fills; 1..1.2: impact fades.
+  progress: number;
+}
+
 export interface GameState {
+  strike?: Strike;
   wave: number;
   waveSecondsRemaining: number;
   enemies: Enemy[];
@@ -6,7 +14,16 @@ export interface GameState {
   projectiles: Projectile[];
   staticObjects: StaticObject[];
 }
+// Compact world-space markers travel independently of the visible entity set.
+export interface ArenaSummary {
+  kills: number;
+  allies: Position[];
+  self?: Position;
+  boss?: Position & { health: number };
+}
+
 export interface ClientGameState extends GameState {
+  arena?: ArenaSummary;
   id: string;
   player: Player | null;
   players: Player[];
@@ -95,6 +112,7 @@ export interface MoveUpdate {
 export interface Enemy extends GameObject {
   objectType: "enemy";
   boss?: boolean;
+  chargeVector?: Position;
   maxHp?: number;
   hp: number;
   alive: boolean;

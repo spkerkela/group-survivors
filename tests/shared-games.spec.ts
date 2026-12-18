@@ -25,7 +25,10 @@ test("new games get shareable URLs that survive sharing and reloads", async ({
   await friend.getByTestId("start").click();
   await expect(friend.locator("#ui")).toHaveAttribute("data-screen", "match");
 
+  await expect(page.locator(".arena-map .ally")).toHaveCount(1);
+  await expect(friend.locator(".arena-map .ally")).toHaveCount(1);
   await friend.goto("/");
+  await expect(page.locator(".arena-map .ally")).toHaveCount(0);
   await expect(friend).toHaveURL(/[?&]game=[a-zA-Z0-9_-]+/);
   expect(new URL(friend.url()).searchParams.get("game")).not.toBe(
     new URL(sharedUrl).searchParams.get("game"),
