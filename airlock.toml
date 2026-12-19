@@ -1,0 +1,14 @@
+[packs]
+debian = { version = "1", args = { allow-apt = true } }
+codex = { version = "2", args = { acp = false } }
+docker = { version = "1", args = { allow-pulls = true } }
+git = { version = "1" }
+nodejs = { version = "1", args = { allow-npm = true, node-version = "lts" } }
+rust = { version = "1", args = { allow-cargo = true, toolchain = "stable" } }
+
+[clipboard]
+copy = true
+paste = false
+
+[network.ports.web]
+guest = ["4000", "1234"]

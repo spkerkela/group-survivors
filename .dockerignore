@@ -1,0 +1,11 @@
+*
+!package.json
+!package-lock.json
+!tsconfig.json
+!common/
+!server/
+!web-client/
+server/dist/
+web-client/assets/theme/
+web-client/assets/7soul/icons/
+web-client/assets/7soul/ui/
